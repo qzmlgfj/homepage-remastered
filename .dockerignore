@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+.alma-snapshots
+.codex
+.agents
+.DS_Store
+*.log
+.env
+.env.*
+README.md
+scripts
