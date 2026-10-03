@@ -24,8 +24,9 @@ function seedStars(W, H) {
 function draw() {
   const el = canvas.value
   if (!el) return
-  const W = Math.ceil(window.innerWidth / PX)
-  const H = Math.ceil(window.innerHeight / PX)
+  const bounds = el.getBoundingClientRect()
+  const W = Math.max(1, Math.ceil(bounds.width / PX))
+  const H = Math.max(2, Math.ceil(bounds.height / PX))
   if (el.width !== W || el.height !== H) { el.width = W; el.height = H; seedStars(W, H) }
   const ctx = el.getContext('2d')
   if (!ctx) return
@@ -34,9 +35,17 @@ function draw() {
     return { left: Math.floor(r.left / PX), right: Math.ceil(r.right / PX), top: Math.floor(r.top / PX), bottom: Math.ceil(r.bottom / PX) }
   })
   const key = JSON.stringify([W, H, boxes])
-  if (key !== sceneKey) { scene = createSeasonalSky(W, H, boxes, window.innerWidth <= 768); sceneKey = key }
   const nextBranchKey = key + props.season
   if (nextBranchKey !== branchKey) { branch = createBranch(W, H, boxes, props.season); branchKey = nextBranchKey }
+  const nextSceneKey = nextBranchKey
+  if (nextSceneKey !== sceneKey) {
+    const sceneryBoxes = branch.length ? [...boxes, {
+      left: Math.min(...branch.map(p => p.x)), right: Math.max(...branch.map(p => p.x)),
+      top: 0, bottom: Math.max(...branch.map(p => p.y)),
+    }] : boxes
+    scene = createSeasonalSky(W, H, sceneryBoxes, window.innerWidth <= 768)
+    sceneKey = nextSceneKey
+  }
   const img = ctx.createImageData(W, H)
   const d = img.data
   const { top, mid, horizon, sunX, alt, glow, glowColor, stars: starA } = props.sky
@@ -87,6 +96,7 @@ onMounted(() => {
   window.addEventListener('scroll', schedule, { passive: true })
   document.addEventListener('animationend', schedule)
   observer = new ResizeObserver(schedule)
+  observer.observe(canvas.value)
   document.querySelectorAll('.profile, .menu, .caption, .time-ruler').forEach(node => observer.observe(node))
   document.fonts.ready.then(() => { if (!disposed) schedule() })
 })
@@ -110,7 +120,7 @@ onBeforeUnmount(() => {
   inset: 0;
   width: 100vw;
   height: 100vh;
-  height: 100lvh;
+  height: 100dvh;
   image-rendering: pixelated;
   z-index: 0;
   pointer-events: none;

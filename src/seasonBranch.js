@@ -12,7 +12,7 @@ const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))
 
 export function createBranch(W, H, boxes, season) {
-  if (W < 90) return []
+  const mobile = W * 4 <= 768
   const pixels = new Map()
   const put = (x, y, tone) => pixels.set(`${x},${y}`, { x, y, tone })
   function stroke(points, widths) {
@@ -59,18 +59,17 @@ export function createBranch(W, H, boxes, season) {
     if (season === 'spring') { put(40, 38, 2); put(41, 37, 4) }
   }
   const source = [...pixels.values()]
-  // 以完整造型适配空间，避免为了避让文字把枝干裁断。
-  for (let width = Math.min(84, Math.floor(W * .25)); width >= 30; width -= 3) {
-    const scale = width / 84
-    const result = new Map()
-    for (const p of source) {
-      const x = Math.round(p.x * scale), y = Math.round(p.y * scale)
-      if (x >= 0 && x < W && y >= 0 && y < H) result.set(`${x},${y}`, { x, y, tone: p.tone })
-    }
-    const points = [...result.values()]
-    if (!points.some(p => boxes.some(b => p.x >= b.left - 4 && p.x <= b.right + 4 && p.y >= b.top - 4 && p.y <= b.bottom + 4))) return points
+  // 连续缩放，不在 768px 切换造型，也不因正文避让而删除整根枝条。
+  const width = Math.min(84, Math.max(36, 48 + (W * 4 - 390) / 20))
+  const scale = Math.min(width / 84, (W - 1) / 72, (H - 1) / 68)
+  const result = new Map()
+  for (const p of source) {
+    const x = Math.round(p.x * scale), y = Math.round(p.y * scale)
+    if (x >= 0 && x < W && y >= 0 && y < H) result.set(`${x},${y}`, { x, y, tone: p.tone })
   }
-  return []
+  const points = [...result.values()]
+  const background = mobile || points.some(p => boxes.some(b => p.x >= b.left - 4 && p.x <= b.right + 4 && p.y >= b.top - 4 && p.y <= b.bottom + 4))
+  return points.map(p => ({ ...p, background }))
 }
 
 export function drawBranch(data, W, pixels, season, sky) {
@@ -80,6 +79,8 @@ export function drawBranch(data, W, pixels, season, sky) {
     mix(sky.top.map(v => v * (i > 1 ? .9 : .55)), mix(hex(color), sky.horizon, .12), daylight))
   for (const p of pixels) {
     const offset = (p.y * W + p.x) * 4
-    for (let c = 0; c < 3; c++) data[offset + c] = colors[p.tone][c]
+    // 手机或与正文相交时作为淡背景，花叶略清晰，木色更轻。
+    const opacity = p.background ? (p.tone >= 2 ? .48 : .22) : 1
+    for (let c = 0; c < 3; c++) data[offset + c] += (colors[p.tone][c] - data[offset + c]) * opacity
   }
 }

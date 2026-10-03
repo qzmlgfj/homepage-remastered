@@ -1,3 +1,4 @@
+import { createBranch } from '../src/seasonBranch.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSeasonalSky, drawSeasonalSky } from '../src/seasonalSky.js'
@@ -33,11 +34,41 @@ test('decorations avoid content and suppress Orion when no space remains', () =>
   for (const r of boxes) assert(!(b.x < r.right && b.x+b.width > r.left && b.y < r.bottom && b.y+b.height > r.top))
   const d = frame(W,H)
   drawSeasonalSky(d,W,H,scene,'summer',1)
-  for(const r of boxes) for(let y=r.top;y<=r.bottom;y++) for(let x=r.left;x<=r.right;x++) assert.equal(d[(y*W+x)*4],20)
+  // 手机云带在正文下连续且极淡，亮星不进入正文。
+  for(const star of scene.stars) if(boxes.some(r=>star.x>=r.left&&star.x<=r.right&&star.y>=r.top&&star.y<=r.bottom)) assert.equal(star.b,0)
+  const covered = createSeasonalSky(W,H,[{left:0,right:W,top:0,bottom:H}],true)
+  const open = createSeasonalSky(W,H,[],true)
+  assert(covered.dust.some(v=>v>0))
+  for(let i=0;i<open.dust.length;i++) assert(Math.abs(covered.dust[i]-open.dust[i]*.32)<1e-6)
   assert.equal(createSeasonalSky(W,H,[{left:0,right:W,top:0,bottom:H}],true).orion,null)
 })
 test('returning to a viewport restores identical geometry', () => {
   const first = createSeasonalSky(360,225)
   createSeasonalSky(98,211,[],true)
   assert.deepEqual(first,createSeasonalSky(360,225))
+})
+
+test('mobile background branches remain complete even when content fills the viewport', () => {
+  for(const W of [80,90,98,107]) for(const season of ['spring','summer','autumn','winter']) {
+    const boxes=[{left:6,right:W-6,top:20,bottom:150}]
+    const branch=createBranch(W,211,boxes,season)
+    assert(branch.length>0)
+    assert(branch.some(p=>p.tone>=2))
+    assert(branch.every(p=>p.x>=0&&p.x<W&&p.y>=0&&p.y<211))
+    assert.deepEqual(branch,createBranch(W,211,[],season))
+    assert.deepEqual(branch,createBranch(W,211,boxes,season))
+  }
+})
+
+test('branches never disappear across responsive widths or crowded desktop layouts', () => {
+  for(let cssWidth=280;cssWidth<=1600;cssWidth++) {
+    const W=Math.ceil(cssWidth/4), H=160
+    const boxes=[{left:0,right:W,top:0,bottom:H}]
+    for(const season of ['spring','summer','autumn','winter']) {
+      const branch=createBranch(W,H,boxes,season)
+      assert(branch.length>0,`${season} missing at ${cssWidth}px`)
+      assert(branch.some(p=>p.tone>=2),`tips missing at ${cssWidth}px`)
+      assert(branch.every(p=>p.background && p.x>=0 && p.x<W && p.y>=0 && p.y<H))
+    }
+  }
 })

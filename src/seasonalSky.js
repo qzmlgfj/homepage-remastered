@@ -35,7 +35,9 @@ export function createSeasonalSky(W, H, boxes = [], mobile = false) {
     const distance = Math.abs(u + .72 * v - .84) / Math.hypot(1 / W, .72 / H)
     const edge = clamp(1 - distance / (short * .11))
     const cloud = .58 + .20 * Math.sin(u * 23 + v * 17) + .12 * Math.sin(u * 53 - v * 29)
-    dust[y * W + x] = edge ** 2 * cloud * clearance(x, y, boxes)
+    // 手机正文占据大部分屏幕：云带减弱但保持连续，亮星仍完全避让。
+    const visibility = clearance(x, y, boxes)
+    dust[y * W + x] = edge ** 2 * cloud * (mobile ? .32 + .68 * visibility : visibility)
   }
   const rnd = random(9173)
   const stars = []
