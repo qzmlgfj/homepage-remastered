@@ -18,9 +18,8 @@ defineEmits(['name-click'])
     <h2>Interests</h2>
     <ul>
       <li>Enjoy creating new projects and repositories, but never finish them.</li>
-      <li>Front-end development, just a beginner.</li>
       <li>Making gadgets.</li>
-      <li>Writing something in my personal <a href="https://blog.antrol.xyz/" target="_blank" rel="noopener noreferrer">blog</a>.</li>
+      <li>Writing something in my personal blog.</li>
     </ul>
 
     <h2>Recent plans</h2>
