@@ -53,10 +53,11 @@ const SEASON_TINTS = {
     glow: '#ffc078', glowMix: .25, glowBoost: .08,
   },
   autumn: {
-    wash: '#d7a34f', washMix: .28,
-    day: ['#6f9ec7', '#d9e0dc', '#f2d6a0'], dayMix: [.28, .10, .24],
-    twilight: ['#5d6191', '#c49886', '#efbc75'], twilightMix: [.10, .16, .26],
-    glow: '#ffd092', glowMix: .30,
+    // 秋高气爽：清蓝天顶、明亮中段，金色只留在低处和阳光里。
+    wash: '#f3c767', washMix: .18, washLayers: [0, .12, 1],
+    day: ['#4b97cd', '#cce4ee', '#ffe1a1'], dayMix: [.42, .24, .22],
+    twilight: ['#566ca0', '#d3a398', '#ffd08a'], twilightMix: [.10, .14, .24],
+    glow: '#ffe4ad', glowMix: .26,
   },
   winter: {
     wash: '#9ed9ec', washMix: .28,
@@ -67,12 +68,12 @@ const SEASON_TINTS = {
   },
 }
 
-function seasonWash(color, tint, day, twilight, night) {
+function seasonWash(color, tint, day, twilight, night, layer = 2) {
   // 将泛色写入天空颜色，继续使用像素抖动，不在文字上覆盖透明色层。
   // 目标色匹配原色的最高通道亮度，夜晚不会被明亮的主题色抬亮。
   const wash = hex(tint.wash)
   const target = wash.map(v => v / Math.max(...wash) * Math.max(...color))
-  return mix(color, target, tint.washMix * (day + twilight * .5 + night * .08))
+  return mix(color, target, tint.washMix * (tint.washLayers?.[layer] ?? 1) * (day + twilight * .5 + night * .08))
 }
 
 function seasonalColors(colors, tint, day, twilight, night) {
@@ -80,7 +81,7 @@ function seasonalColors(colors, tint, day, twilight, night) {
     let result = mix(color, hex(tint.day[i]), tint.dayMix[i] * day)
     result = mix(result, hex(tint.twilight[i]), tint.twilightMix[i] * twilight)
     if (tint.night) result = mix(result, hex(tint.night), tint.nightMix[i] * night)
-    return seasonWash(result, tint, day, twilight, night)
+    return seasonWash(result, tint, day, twilight, night, i)
   })
 }
 
