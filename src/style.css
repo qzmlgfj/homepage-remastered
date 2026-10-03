@@ -1,10 +1,10 @@
 @property --ink { syntax: '<color>'; inherits: true; initial-value: #1f2433; }
-@property --ink-soft { syntax: '<color>'; inherits: true; initial-value: rgba(31, 36, 51, 0.66); }
+@property --ink-soft { syntax: '<color>'; inherits: true; initial-value: rgba(31, 36, 51, 0.85); }
 @property --accent { syntax: '<color>'; inherits: true; initial-value: #e0765a; }
 
 :root {
   --ink: #1f2433;
-  --ink-soft: rgba(31, 36, 51, 0.66);
+  --ink-soft: rgba(31, 36, 51, 0.85);
   --accent: #e0765a;
   --font-brand: 'Fusion Pixel 12', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font: 'Maple Mono', 'Maple Mono CN UI', 'PingFang SC', 'Microsoft YaHei', monospace;
@@ -14,7 +14,7 @@
 }
 :root[data-theme='dark'] {
   --ink: #ece6da;
-  --ink-soft: rgba(236, 230, 218, 0.66);
+  --ink-soft: rgba(236, 230, 218, 0.85);
   --accent: #ffc98a;
   color-scheme: dark;
 }

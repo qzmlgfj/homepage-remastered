@@ -5,7 +5,7 @@ defineEmits(['name-click'])
 <template>
   <section class="column profile">
     <div class="profile-header">
-      <h1 class="name" title="看看这里一天的天色" @click="$emit('name-click')">
+      <h1 class="name" @click="$emit('name-click')">
         Antrol<span class="cursor" aria-hidden="true" />
       </h1>
       <div id="profile-tools" />
@@ -44,6 +44,7 @@ defineEmits(['name-click'])
   margin-bottom: 2.2rem;
   cursor: pointer;
   user-select: none;
+  touch-action: manipulation;
   display: inline-flex;
   align-items: flex-end;
   gap: 10px;

@@ -1,6 +1,7 @@
 // 天色引擎：根据太阳高度角（度）插值出一组渐变色。
 // 清晨与傍晚分开调色——晨光偏暖黄，暮色偏粉紫。
 import { getPosition, getTimes } from 'suncalc'
+import { seasonAt } from './seasons.js'
 
 export const LOCATION = { name: 'Beijing', lat: 39.9, lng: 116.4, timezone: 'Asia/Shanghai' }
 
@@ -34,6 +35,41 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
 const lerp = (a, b, t) => a + (b - a) * t
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t))
 const smooth = (t) => t * t * (3 - 2 * t)
+const ramp = (value, start, end) => smooth(Math.max(0, Math.min(1, (value - start) / (end - start))))
+
+// 每组依次是天顶、中段、地平线；只轻混入季节色，保留原来的晨昏层次。
+const SEASON_TINTS = {
+  spring: {
+    day: ['#bcd6ec', '#f0dedf', '#f7d5df'], dayMix: [.10, .12, .22],
+    twilight: ['#77649b', '#c28fab', '#efa8bf'], twilightMix: [.10, .16, .22],
+    glow: '#ffc5d2', glowMix: .22,
+  },
+  summer: {
+    day: ['#669fd7', '#a8d8e7', '#e5eee0'], dayMix: [.30, .18, .10],
+    twilight: ['#535f9c', '#d6928b', '#ffaf65'], twilightMix: [.12, .16, .24],
+    night: '#0a2530', nightMix: [.12, .10, .08],
+    glow: '#ffc078', glowMix: .25, glowBoost: .08,
+  },
+  autumn: {
+    day: ['#6f9ec7', '#d9e0dc', '#f2d6a0'], dayMix: [.28, .10, .24],
+    twilight: ['#5d6191', '#c49886', '#efbc75'], twilightMix: [.10, .16, .26],
+    glow: '#ffd092', glowMix: .30,
+  },
+  winter: {
+    day: ['#d7e3eb', '#e3e8ec', '#e6edf0'], dayMix: [.36, .24, .30],
+    twilight: ['#8396b3', '#b5bacb', '#d9cbd4'], twilightMix: [.14, .18, .24],
+    night: '#132343', nightMix: [.14, .12, .10],
+    glow: '#e6e9f4', glowMix: .40,
+  },
+}
+
+function seasonalColors(colors, tint, day, twilight, night) {
+  return colors.map((color, i) => {
+    let result = mix(color, hex(tint.day[i]), tint.dayMix[i] * day)
+    result = mix(result, hex(tint.twilight[i]), tint.twilightMix[i] * twilight)
+    return tint.night ? mix(result, hex(tint.night), tint.nightMix[i] * night) : result
+  })
+}
 
 function sample(table, alt) {
   for (let i = 1; i < table.length; i++) {
@@ -53,12 +89,16 @@ const lum = ([r, g, b]) => {
   return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 }
 
-export function skyAt(date, loc = LOCATION) {
+export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const pos = getPosition(date, loc.lat, loc.lng)
   const alt = pos.altitude // suncalc 2.x 直接返回角度
   const times = getTimes(date, loc.lat, loc.lng)
   const morning = date < times.solarNoon
-  const [top, mid, horizon] = sample(morning ? DAWN : DUSK, alt)
+  const tint = SEASON_TINTS[season] ?? SEASON_TINTS[seasonAt(date, loc)]
+  const day = ramp(alt, 2, 18)
+  const night = 1 - ramp(alt, -18, -6)
+  const twilight = (1 - day) * (1 - night)
+  const [top, mid, horizon] = seasonalColors(sample(morning ? DAWN : DUSK, alt), tint, day, twilight, night)
 
   // 太阳在画面中的横向位置：日出在左，日落在右
   const rise = +times.sunrise
@@ -68,8 +108,10 @@ export function skyAt(date, loc = LOCATION) {
   sunX = Math.min(1.15, Math.max(-0.15, sunX))
 
   // 光晕强度：贴近地平线时最浓，正午淡，入夜消失
-  const glow = alt < -8 ? 0 : alt < 0 ? (alt + 8) / 8 * 0.55 : alt < 10 ? 0.55 + (10 - alt) / 10 * 0.35 : Math.max(0.18, 0.55 - (alt - 10) / 60)
-  const glowColor = alt < 6 ? mix(hex('#ffb489'), hex('#ffd9a8'), Math.max(0, alt + 4) / 10) : hex('#fff4de')
+  const baseGlow = alt < 0 ? .9 * ramp(alt, -8, 0) : alt < 10 ? lerp(.9, .55, ramp(alt, 0, 10)) : Math.max(0.18, 0.55 - (alt - 10) / 60)
+  const glow = Math.min(1, baseGlow * (1 + (tint.glowBoost ?? 0) * twilight))
+  const baseGlowColor = mix(hex('#ffb489'), hex('#fff4de'), ramp(alt, -4, 10))
+  const glowColor = mix(baseGlowColor, hex(tint.glow), tint.glowMix * twilight)
 
   const dark = lum(mid) < 0.22
   return {

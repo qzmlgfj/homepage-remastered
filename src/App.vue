@@ -4,6 +4,7 @@ import Profile from './components/Profile.vue'
 import Menu from './components/Menu.vue'
 import SkyCanvas from './components/SkyCanvas.vue'
 import TimeRuler from './components/TimeRuler.vue'
+import { SEASONS, initialSeason, seasonAt } from './seasons.js'
 import { LOCATION, skyAt, fmtTime, rgb } from './sky.js'
 import { deviceLocation, inferLocation } from './location.js'
 import { timeOnDate } from './clock.js'
@@ -63,28 +64,30 @@ function initialOffset() {
 
 const initialTimeOffset = initialOffset()
 const manualTime = ref(initialTimeOffset === null ? null : new Date(Date.now() + initialTimeOffset))
-const offset = ref(0)
 const now = ref(new Date())
-const lapse = ref(false)
-const simTime = computed(() => new Date(+(manualTime.value ?? now.value) + offset.value))
-const sky = computed(() => skyAt(simTime.value, activeLocation.value))
-let lapseFrame = 0
-
-function stopLapse() {
-  cancelAnimationFrame(lapseFrame)
-  lapse.value = false
-  offset.value = 0
+const simTime = computed(() => manualTime.value ?? now.value)
+const manualSeason = ref(initialSeason(location.search))
+const season = computed(() => manualSeason.value ?? seasonAt(simTime.value, activeLocation.value))
+const sky = computed(() => skyAt(simTime.value, activeLocation.value, season.value))
+let nameClicks = 0
+let lastNameClick = 0
+function nameClick() {
+  const time = performance.now()
+  if (time - lastNameClick > 1000) nameClicks = 0
+  lastNameClick = time
+  if (++nameClicks < 3) return
+  nameClicks = 0
+  const index = SEASONS.findIndex((item) => item.id === season.value)
+  manualSeason.value = SEASONS[(index + 1) % SEASONS.length].id
 }
 
 function setClock(value) {
   const date = timeOnDate(manualTime.value ?? new Date(), value, activeLocation.value.timezone)
   if (!date) return
-  stopLapse()
   manualTime.value = date
 }
 
 function liveClock() {
-  stopLapse()
   now.value = new Date()
   manualTime.value = null
 }
@@ -94,32 +97,14 @@ onMounted(() => {
   mobileQuery = matchMedia('(max-width: 768px)')
   updateMobile()
   mobileQuery.addEventListener('change', updateMobile)
-  timer = setInterval(() => { if (!lapse.value) now.value = new Date() }, 30_000)
+  timer = setInterval(() => { now.value = new Date() }, 30_000)
 })
-onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); stopLapse(); locationRequest++; locationController?.abort() })
+onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); locationRequest++; locationController?.abort() })
 
 watchEffect(() => {
   document.documentElement.dataset.theme = sky.value.dark ? 'dark' : 'light'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', rgb(sky.value.top))
 })
-
-// 点名字：24 小时的天色在 12 秒里过一遍
-function timelapse() {
-  if (lapse.value || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  lapse.value = true
-  const start = performance.now()
-  const base = offset.value
-  const DUR = 12000
-  const step = (t) => {
-    const k = Math.min(1, (t - start) / DUR)
-    const eased = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2
-    now.value = new Date()
-    offset.value = base + eased * 86_400_000
-    if (k < 1) lapseFrame = requestAnimationFrame(step)
-    else { offset.value = base; lapse.value = false }
-  }
-  lapseFrame = requestAnimationFrame(step)
-}
 
 const clockTime = computed(() => fmtTime(simTime.value, activeLocation.value.timezone))
 const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.alt.toFixed(1)}°`)
@@ -127,13 +112,13 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
 
 <template>
   <SkyCanvas :sky="sky" />
-  <TimeRuler :time="clockTime" :simulated="!!manualTime" :playing="lapse" @change="setClock" @live="liveClock" />
+  <TimeRuler :time="clockTime" :simulated="!!manualTime" @change="setClock" @live="liveClock" />
   <main class="container">
-    <Profile class="enter" style="--d: 0" @name-click="timelapse" />
+    <Profile class="enter" style="--d: 0" @name-click="nameClick" />
     <Menu class="enter" style="--d: 1" />
   </main>
   <Teleport to="#profile-tools" :disabled="!mobile" defer>
-  <footer class="caption enter" :class="{ lapse }" style="--d: 2">
+  <footer class="caption enter" style="--d: 2">
     <div class="location-control" @keydown.esc="locationOpen = false">
       <button class="location-toggle" :aria-expanded="locationOpen" aria-controls="location-options" title="切换天色位置" @click="locationOpen = !locationOpen">
         {{ activeLocation.name }} <span aria-hidden="true">⌄</span>
@@ -190,7 +175,6 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
   color: var(--ink-soft);
   white-space: nowrap;
 }
-.caption.lapse { color: var(--accent); }
 .caption-sun { display: inline-flex; gap: 8px; }
 .sun-altitude { display: inline-block; width: 7ch; text-align: right; font-variant-numeric: tabular-nums; }
 
@@ -229,9 +213,10 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
     grid-template-columns: minmax(0, 34rem);
     align-content: start;
     gap: 20px;
-    padding: 24px 24px calc(128px + env(safe-area-inset-bottom));
+    padding: calc(24px + env(safe-area-inset-top)) 24px calc(128px + env(safe-area-inset-bottom));
   }
   .column { width: 100%; }
+  #profile-tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .hide-sm { display: none; }
   .caption {
     position: relative;
@@ -256,9 +241,10 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
   .location-options { left: auto; right: 0; transform: none; bottom: auto; top: calc(100% + 12px); }
 }
 @media (max-width: 768px) and (max-height: 860px) {
-  .container { gap: 16px; padding-top: 16px; padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+  .container { gap: 16px; padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 360px) {
+  #profile-tools { gap: 4px; }
   .container { padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
 }
 </style>

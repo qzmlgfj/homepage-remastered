@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { minuteLabel } from '../clock.js'
 
-const props = defineProps({ time: String, simulated: Boolean, playing: Boolean })
+const props = defineProps({ time: String, simulated: Boolean })
 const emit = defineEmits(['change', 'live'])
 const dragging = ref(false)
 const horizontal = ref(false)
@@ -82,7 +82,7 @@ function tickLabel(value) {
       </div>
       <span class="ruler-pointer" aria-hidden="true" />
     </div>
-    <button class="ruler-live" :class="{ active: !simulated && !playing }" title="回到现在" aria-label="回到现在" @click="emit('live')">NOW</button>
+    <button class="ruler-live" :class="{ active: !simulated }" title="回到现在" aria-label="回到现在" @click="emit('live')">NOW</button>
   </aside>
 </template>
 

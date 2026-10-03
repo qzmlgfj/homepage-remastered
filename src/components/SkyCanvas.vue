@@ -83,5 +83,6 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); window.removeEventListener('r
   height: 100lvh;
   image-rendering: pixelated;
   z-index: 0;
+  pointer-events: none;
 }
 </style>
