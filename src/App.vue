@@ -111,7 +111,7 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
 </script>
 
 <template>
-  <SkyCanvas :sky="sky" />
+  <SkyCanvas :sky="sky" :season="season" />
   <TimeRuler :time="clockTime" :simulated="!!manualTime" @change="setClock" @live="liveClock" />
   <main class="container">
     <Profile class="enter" style="--d: 0" @name-click="nameClick" />
