@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
+import { createBranch, drawBranch } from '../seasonBranch.js'
 
 // 以 4px 为一个"像素"绘制天空，并用 Bayer 有序抖动做出像素渐变的颗粒感
 const props = defineProps({ sky: { type: Object, required: true }, season: String })
@@ -11,6 +12,7 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => 
 
 let stars = []
 let scene, sceneKey = '', observer, disposed = false
+let branch = [], branchKey = ''
 function seedStars(W, H) {
   let s = 514
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
@@ -33,6 +35,8 @@ function draw() {
   })
   const key = JSON.stringify([W, H, boxes])
   if (key !== sceneKey) { scene = createSeasonalSky(W, H, boxes, window.innerWidth <= 768); sceneKey = key }
+  const nextBranchKey = key + props.season
+  if (nextBranchKey !== branchKey) { branch = createBranch(W, H, boxes, props.season); branchKey = nextBranchKey }
   const img = ctx.createImageData(W, H)
   const d = img.data
   const { top, mid, horizon, sunX, alt, glow, glowColor, stars: starA } = props.sky
@@ -70,6 +74,7 @@ function draw() {
     }
   }
   drawSeasonalSky(d, W, H, scene, props.season, starA)
+  drawBranch(d, W, branch, props.season, props.sky)
   ctx.putImageData(img, 0, 0)
 }
 
