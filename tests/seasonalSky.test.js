@@ -1,4 +1,4 @@
-import { createBranch } from '../src/seasonBranch.js'
+import { createBranch, drawBranch } from '../src/seasonBranch.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSeasonalSky, drawSeasonalSky } from '../src/seasonalSky.js'
@@ -68,8 +68,9 @@ test('branches never disappear across responsive widths or crowded desktop layou
     for(const season of ['spring','summer','autumn','winter']) {
       const branch=createBranch(W,H,boxes,season)
       assert(branch.length>0,`${season} missing at ${cssWidth}px`)
+      assert.deepEqual(branch,createBranch(W,H,[],season))
       assert(branch.some(p=>p.tone>=2),`tips missing at ${cssWidth}px`)
-      assert(branch.every(p=>p.background && p.x>=0 && p.x<W && p.y>=0 && p.y<H))
+      assert(branch.every(p=>p.x>=0 && p.x<W && p.y>=0 && p.y<H))
     }
   }
 })
@@ -88,5 +89,56 @@ test('crowded mobile Orion keeps seven distinct stars, fits the viewport and dis
     let lit=0
     for(let i=0;i<night.length;i+=4) if(night[i]>20) lit++
     assert.equal(lit,15)
+  }
+})
+
+// 用两个不同背景的输出差值测量混合强度，不复制季节调色实现。
+// 背景相差 100 时，22% 不透明度保留 78，48% 保留 52。
+test('branch rendering always uses 22% wood and 48% foliage opacity across widths and times', () => {
+  const pixels = Array.from({length:5}, (_, tone) => ({x:tone+1,y:1,tone}))
+  for (const W of [90,192,193,360]) {
+    for (const season of ['spring','summer','autumn','winter']) {
+      for (const alt of [-18,0,30]) {
+        const sky={alt,top:[10,18,30],horizon:[235,225,210]}
+        const low=new Uint8ClampedArray(W*3*4).fill(40)
+        const high=new Uint8ClampedArray(W*3*4).fill(140)
+        drawBranch(low,W,pixels,season,sky)
+        drawBranch(high,W,pixels,season,sky)
+        for (const p of pixels) {
+          const offset=(p.y*W+p.x)*4
+          const expected=p.tone<2?78:52
+          for(let channel=0;channel<3;channel++) {
+            assert(Math.abs(high[offset+channel]-low[offset+channel]-expected)<=1,
+              `${season}, width ${W*4}, altitude ${alt}, tone ${p.tone}: incorrect opacity`)
+          }
+          assert.equal(low[offset+3],40)
+          assert.equal(high[offset+3],140)
+        }
+        assert.deepEqual([...low.slice(0,4)],[40,40,40,40])
+      }
+    }
+  }
+})
+
+test('content overlap does not change rendered branch colors', () => {
+  for(const W of [98,192,193,360]) for(const season of ['spring','summer','autumn','winter']) {
+    const H=160, sky={alt:30,top:[160,195,220],horizon:[245,235,220]}
+    const clear=frame(W,H), covered=frame(W,H)
+    drawBranch(clear,W,createBranch(W,H,[],season),season,sky)
+    drawBranch(covered,W,createBranch(W,H,[{left:0,right:W,top:0,bottom:H}],season),season,sky)
+    assert.deepEqual(covered,clear)
+    assert.notDeepEqual(clear,frame(W,H))
+  }
+})
+
+test('fixed branch opacity still preserves night darkening', () => {
+  const W=98,H=160
+  for(const season of ['spring','summer','autumn','winter']) {
+    const branch=createBranch(W,H,[],season)
+    const day=frame(W,H),night=frame(W,H)
+    const sky={top:[10,18,30],horizon:[235,225,210]}
+    drawBranch(day,W,branch,season,{...sky,alt:30})
+    drawBranch(night,W,branch,season,{...sky,alt:-18})
+    assert(night.reduce((sum,v)=>sum+v,0)<day.reduce((sum,v)=>sum+v,0))
   }
 })

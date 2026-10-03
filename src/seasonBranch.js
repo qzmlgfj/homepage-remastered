@@ -11,8 +11,7 @@ const AUTUMN = ['..3..', '.334.', '22343', '.242.', '..2..']
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))
 
-export function createBranch(W, H, boxes, season) {
-  const mobile = W * 4 <= 768
+export function createBranch(W, H, _boxes, season) {
   const pixels = new Map()
   const put = (x, y, tone) => pixels.set(`${x},${y}`, { x, y, tone })
   function stroke(points, widths) {
@@ -67,9 +66,7 @@ export function createBranch(W, H, boxes, season) {
     const x = Math.round(p.x * scale), y = Math.round(p.y * scale)
     if (x >= 0 && x < W && y >= 0 && y < H) result.set(`${x},${y}`, { x, y, tone: p.tone })
   }
-  const points = [...result.values()]
-  const background = mobile || points.some(p => boxes.some(b => p.x >= b.left - 4 && p.x <= b.right + 4 && p.y >= b.top - 4 && p.y <= b.bottom + 4))
-  return points.map(p => ({ ...p, background }))
+  return [...result.values()]
 }
 
 export function drawBranch(data, W, pixels, season, sky) {
@@ -79,8 +76,8 @@ export function drawBranch(data, W, pixels, season, sky) {
     mix(sky.top.map(v => v * (i > 1 ? .9 : .55)), mix(hex(color), sky.horizon, .12), daylight))
   for (const p of pixels) {
     const offset = (p.y * W + p.x) * 4
-    // 手机或与正文相交时作为淡背景，花叶略清晰，木色更轻。
-    const opacity = p.background ? (p.tone >= 2 ? .48 : .22) : 1
+    // 所有宽度固定淡化，不因正文碰撞切换；仍保留昼夜调色。
+    const opacity = p.tone >= 2 ? .48 : .22
     for (let c = 0; c < 3; c++) data[offset + c] += (colors[p.tone][c] - data[offset + c]) * opacity
   }
 }
