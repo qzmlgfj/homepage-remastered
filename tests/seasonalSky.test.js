@@ -25,7 +25,7 @@ test('both night decorations appear, fade with twilight, and repeat deterministi
     assert(twilight.reduce((a,b)=>a+b,0) < night.reduce((a,b)=>a+b,0))
   }
 })
-test('decorations avoid content and suppress Orion when no space remains', () => {
+test('decorations prefer clear space and mobile Orion falls back to background', () => {
   const W = 98, H = 211
   const boxes = [{ left: 6, right: 92, top: 4, bottom: 140 }, { left: 6, right: 92, top: 183, bottom: 207 }]
   const scene = createSeasonalSky(W,H,boxes,true)
@@ -40,7 +40,8 @@ test('decorations avoid content and suppress Orion when no space remains', () =>
   const open = createSeasonalSky(W,H,[],true)
   assert(covered.dust.some(v=>v>0))
   for(let i=0;i<open.dust.length;i++) assert(Math.abs(covered.dust[i]-open.dust[i]*.32)<1e-6)
-  assert.equal(createSeasonalSky(W,H,[{left:0,right:W,top:0,bottom:H}],true).orion,null)
+  assert.equal(covered.orion.background,true)
+  assert.equal(createSeasonalSky(W,H,[{left:0,right:W,top:0,bottom:H}],false).orion,null)
 })
 test('returning to a viewport restores identical geometry', () => {
   const first = createSeasonalSky(360,225)
@@ -70,5 +71,22 @@ test('branches never disappear across responsive widths or crowded desktop layou
       assert(branch.some(p=>p.tone>=2),`tips missing at ${cssWidth}px`)
       assert(branch.every(p=>p.background && p.x>=0 && p.x<W && p.y>=0 && p.y<H))
     }
+  }
+})
+
+test('crowded mobile Orion keeps seven distinct stars, fits the viewport and disappears by day', () => {
+  for(const [W,H] of [[80,142],[90,160],[98,211],[192,98]]) {
+    const scene=createSeasonalSky(W,H,[{left:0,right:W,top:0,bottom:H}],true)
+    const b=scene.orion
+    assert(b && b.background)
+    assert(b.x>=0 && b.y>=0 && b.x+b.width<W && b.y+b.height<H)
+    const night=frame(W,H), day=frame(W,H)
+    drawSeasonalSky(night,W,H,scene,'winter',1)
+    drawSeasonalSky(day,W,H,scene,'winter',0)
+    assert.deepEqual(day,frame(W,H))
+    // 七颗主星和两颗主星各四个延伸像素，不应重合或被裁去。
+    let lit=0
+    for(let i=0;i<night.length;i+=4) if(night[i]>20) lit++
+    assert.equal(lit,15)
   }
 })

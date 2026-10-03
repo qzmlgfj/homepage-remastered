@@ -11,7 +11,7 @@ function clearance(x, y, boxes) {
   return clamp(distance / 6)
 }
 
-// 避开实际内容框。手机顶部没有空位时使用菜单下方留白；空间不足则隐藏。
+// 优先寻找留白；手机无完整空位时使用低亮度背景构图。
 function orionBounds(W, H, boxes, mobile) {
   for (const height of mobile ? [24, 20, 16] : [38, 30, 24]) {
     const width = Math.round(height * .78)
@@ -23,7 +23,19 @@ function orionBounds(W, H, boxes, mobile) {
       }
     }
   }
-  return null
+  if (!mobile) return null
+  const height = Math.min(24, H - 10), width = Math.min(Math.round(height * .78), W - 10)
+  if (width <= 0 || height <= 0) return null
+  const x = W - width - 5
+  let bestY = 5, bestScore = Infinity
+  for (let y = 5; y <= H - height - 5; y++) {
+    const overlap = boxes.reduce((sum, b) => sum
+      + Math.max(0, Math.min(x + width, b.right) - Math.max(x, b.left))
+      * Math.max(0, Math.min(y + height, b.bottom) - Math.max(y, b.top)), 0)
+    const score = overlap + Math.abs(y - H * .45) * .01
+    if (score < bestScore) { bestScore = score; bestY = y }
+  }
+  return { x, y: bestY, width, height, background: true }
 }
 
 export function createSeasonalSky(W, H, boxes = [], mobile = false) {
@@ -71,6 +83,7 @@ export function drawSeasonalSky(d, W, H, scene, season, strength) {
   }
   if (season === 'winter' && scene.orion) {
     const { x, y, width, height } = scene.orion
+    const visibility = scene.orion.background ? .55 : 1
     // 参宿四、参宿五、腰带三星、参宿六、参宿七；氛围构图，不是真实星图。
     const points = [
       [.17, .08, [255, 201, 160], .78, true],
@@ -83,9 +96,9 @@ export function drawSeasonalSky(d, W, H, scene, season, strength) {
     ]
     for (const [u, v, color, alpha, major] of points) {
       const sx = Math.round(x + u * width), sy = Math.round(y + v * height)
-      pixel(d, W, H, sx, sy, color, alpha * strength)
+      pixel(d, W, H, sx, sy, color, alpha * strength * visibility)
       if (major) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        pixel(d, W, H, sx + dx, sy + dy, color, alpha * strength * .23)
+        pixel(d, W, H, sx + dx, sy + dy, color, alpha * strength * visibility * .23)
       }
     }
   }
