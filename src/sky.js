@@ -40,22 +40,26 @@ const ramp = (value, start, end) => smooth(Math.max(0, Math.min(1, (value - star
 // 每组依次是天顶、中段、地平线；只轻混入季节色，保留原来的晨昏层次。
 const SEASON_TINTS = {
   spring: {
+    wash: '#efa2bf', washMix: .28,
     day: ['#bcd6ec', '#f0dedf', '#f7d5df'], dayMix: [.10, .12, .22],
     twilight: ['#77649b', '#c28fab', '#efa8bf'], twilightMix: [.10, .16, .22],
     glow: '#ffc5d2', glowMix: .22,
   },
   summer: {
+    wash: '#72bdf0', washMix: .24,
     day: ['#669fd7', '#a8d8e7', '#e5eee0'], dayMix: [.30, .18, .10],
     twilight: ['#535f9c', '#d6928b', '#ffaf65'], twilightMix: [.12, .16, .24],
     night: '#0a2530', nightMix: [.12, .10, .08],
     glow: '#ffc078', glowMix: .25, glowBoost: .08,
   },
   autumn: {
+    wash: '#d7a34f', washMix: .28,
     day: ['#6f9ec7', '#d9e0dc', '#f2d6a0'], dayMix: [.28, .10, .24],
     twilight: ['#5d6191', '#c49886', '#efbc75'], twilightMix: [.10, .16, .26],
     glow: '#ffd092', glowMix: .30,
   },
   winter: {
+    wash: '#9ed9ec', washMix: .28,
     day: ['#d7e3eb', '#e3e8ec', '#e6edf0'], dayMix: [.36, .24, .30],
     twilight: ['#8396b3', '#b5bacb', '#d9cbd4'], twilightMix: [.14, .18, .24],
     night: '#132343', nightMix: [.14, .12, .10],
@@ -63,11 +67,20 @@ const SEASON_TINTS = {
   },
 }
 
+function seasonWash(color, tint, day, twilight, night) {
+  // 将泛色写入天空颜色，继续使用像素抖动，不在文字上覆盖透明色层。
+  // 目标色匹配原色的最高通道亮度，夜晚不会被明亮的主题色抬亮。
+  const wash = hex(tint.wash)
+  const target = wash.map(v => v / Math.max(...wash) * Math.max(...color))
+  return mix(color, target, tint.washMix * (day + twilight * .5 + night * .08))
+}
+
 function seasonalColors(colors, tint, day, twilight, night) {
   return colors.map((color, i) => {
     let result = mix(color, hex(tint.day[i]), tint.dayMix[i] * day)
     result = mix(result, hex(tint.twilight[i]), tint.twilightMix[i] * twilight)
-    return tint.night ? mix(result, hex(tint.night), tint.nightMix[i] * night) : result
+    if (tint.night) result = mix(result, hex(tint.night), tint.nightMix[i] * night)
+    return seasonWash(result, tint, day, twilight, night)
   })
 }
 
@@ -111,7 +124,7 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const baseGlow = alt < 0 ? .9 * ramp(alt, -8, 0) : alt < 10 ? lerp(.9, .55, ramp(alt, 0, 10)) : Math.max(0.18, 0.55 - (alt - 10) / 60)
   const glow = Math.min(1, baseGlow * (1 + (tint.glowBoost ?? 0) * twilight))
   const baseGlowColor = mix(hex('#ffb489'), hex('#fff4de'), ramp(alt, -4, 10))
-  const glowColor = mix(baseGlowColor, hex(tint.glow), tint.glowMix * twilight)
+  const glowColor = seasonWash(mix(baseGlowColor, hex(tint.glow), tint.glowMix * twilight), tint, day, twilight, night)
 
   const dark = lum(mid) < 0.22
   return {
