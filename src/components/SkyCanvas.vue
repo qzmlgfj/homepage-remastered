@@ -1,11 +1,13 @@
 <script setup>
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
-import { createBranch, drawBranch } from '../seasonBranch.js'
+import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
+import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
 
 // 以 4px 为一个"像素"绘制天空，并用 Bayer 有序抖动做出像素渐变的颗粒感
 const props = defineProps({ sky: { type: Object, required: true }, season: String })
 const canvas = ref(null)
+const fx = ref(null)
 const PX = 4
 const Q = 5 // 量化步长，越大颗粒越明显
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5)
@@ -85,6 +87,52 @@ function draw() {
   drawSeasonalSky(d, W, H, scene, props.season, starA)
   drawBranch(d, W, branch, props.season, props.sky)
   ctx.putImageData(img, 0, 0)
+  // 粒子层与天空同一网格；花叶像素作为飘落粒子的出生点，颜色随天色与枝条一致。
+  // 粒子层用设备分辨率：方块仍是 4px，但可以停在任意小数位置，移动才平滑。
+  const layer = fx.value
+  fxScale = PX * Math.min(2, window.devicePixelRatio || 1)
+  fxW = W; fxH = H
+  if (layer && (layer.width !== W * fxScale || layer.height !== H * fxScale)) { layer.width = W * fxScale; layer.height = H * fxScale; paintFx() }
+  emitters = branch.filter(p => p.tone >= 2)
+  fxColors = branchColors(props.season, props.sky).map(c => `rgb(${c.join(',')})`)
+}
+
+// 粒子动画：每帧按真实间隔推进并重画粒子层，跟随屏幕刷新率；减少动态效果时不启动。
+let emitters = [], fxColors = [], fxScale = PX, fxW = 1, fxH = 1
+const particles = createParticles(7)
+const FIREFLY = 'rgb(226,242,138)'
+let fxRaf = 0, lastFrame = 0, motionQuery
+function paintFx() {
+  const layer = fx.value
+  const ctx = layer?.getContext('2d')
+  if (!ctx) return
+  ctx.clearRect(0, 0, layer.width, layer.height)
+  for (const [x, y, tone, alpha] of particlePixels(particles)) {
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = tone === 'fly' ? FIREFLY : fxColors[tone] ?? FIREFLY
+    ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
+  }
+  ctx.globalAlpha = 1
+}
+function frame(now) {
+  fxRaf = requestAnimationFrame(frame)
+  if (!fx.value) return
+  // 切回标签页时不补算积压的时间，避免粒子瞬移。
+  const dt = Math.min(.1, lastFrame ? (now - lastFrame) / 1000 : 0)
+  lastFrame = now
+  const state = { W: fxW, H: fxH, season: props.season, emitters, night: props.sky.stars }
+  // 开场或换季时先在后台预演 45 秒，让画面一出现就处于稳定的飘落状态。
+  if (particles.season !== props.season) for (let i = 0; i < 900; i++) tickParticles(particles, state)
+  if (dt > 0) tickParticles(particles, state, dt)
+  paintFx()
+}
+function startMotion() {
+  cancelAnimationFrame(fxRaf)
+  particles.list = []
+  particles.season = null
+  lastFrame = 0
+  if (motionQuery.matches) paintFx()
+  else fxRaf = requestAnimationFrame(frame)
 }
 
 let raf = 0
@@ -92,6 +140,9 @@ const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(
 watch([() => props.sky, () => props.season], schedule)
 onMounted(() => {
   draw()
+  motionQuery = matchMedia('(prefers-reduced-motion: reduce)')
+  motionQuery.addEventListener('change', startMotion)
+  startMotion()
   window.addEventListener('resize', schedule)
   window.addEventListener('scroll', schedule, { passive: true })
   document.addEventListener('animationend', schedule)
@@ -103,6 +154,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(raf)
+  cancelAnimationFrame(fxRaf)
+  motionQuery?.removeEventListener('change', startMotion)
   observer?.disconnect()
   window.removeEventListener('resize', schedule)
   window.removeEventListener('scroll', schedule)
@@ -112,6 +165,7 @@ onBeforeUnmount(() => {
 
 <template>
   <canvas ref="canvas" class="sky" aria-hidden="true" />
+  <canvas ref="fx" class="sky" aria-hidden="true" />
 </template>
 
 <style scoped>
