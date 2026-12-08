@@ -2,6 +2,7 @@
 // 清晨与傍晚分开调色——晨光偏暖黄，暮色偏粉紫。
 import { getPosition, getTimes } from 'suncalc'
 import { seasonAt } from './seasons.js'
+import { moonAt, moonlight } from './moon.js'
 
 export const LOCATION = { name: 'Beijing', lat: 39.9, lng: 116.4, timezone: 'Asia/Shanghai' }
 
@@ -128,9 +129,11 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const glowColor = seasonWash(mix(baseGlowColor, hex(tint.glow), tint.glowMix * twilight), tint, day, twilight, night)
 
   const dark = lum(mid) < 0.22
+  const moon = moonAt(date, loc)
   return {
     alt, morning, top, mid, horizon, sunX, glow, glowColor, dark,
     stars: alt < -6 ? Math.min(1, (-6 - alt) / 8) : 0,
+    moon, moonlight: moonlight(moon),
     times,
   }
 }

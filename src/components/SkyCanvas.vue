@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
 import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
 import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
+import { MOON_GLOW, drawMoon, moonGlow } from '../moon.js'
 
 // 以 4px 为一个"像素"绘制天空，并用 Bayer 有序抖动做出像素渐变的颗粒感
 const props = defineProps({ sky: { type: Object, required: true }, season: String })
@@ -46,6 +47,10 @@ function draw() {
   const sx = sunX * W
   const sy = H * (1.05 - Math.min(Math.max(alt, 0), 60) / 60 * 0.75)
   const R = Math.max(W, H) * 0.6
+  // 月光越亮，星星和银河越淡；满月高悬时银河几乎看不见。
+  const { moon, moonlight = 0 } = props.sky
+  const night = Math.max(0, Math.min(1, (4 - alt) / 14))
+  const mg = moonGlow(W, H, moon, night)
 
   for (let y = 0; y < H; y++) {
     const t = y / (H - 1)
@@ -61,6 +66,13 @@ function draw() {
           r += (glowColor[0] - r) * a; g += (glowColor[1] - g) * a; b += (glowColor[2] - b) * a
         }
       }
+      if (mg) {
+        const dist = Math.hypot(x - mg.x, y - mg.y) / mg.R
+        if (dist < 1) {
+          const a = mg.strength * (1 - dist) ** 2
+          r += (MOON_GLOW[0] - r) * a; g += (MOON_GLOW[1] - g) * a; b += (MOON_GLOW[2] - b) * a
+        }
+      }
       const th = BAYER[(y & 3) * 4 + (x & 3)] * Q
       const i = (y * W + x) * 4
       d[i] = Math.round((r + th) / Q) * Q
@@ -72,11 +84,12 @@ function draw() {
   if (starA > 0) {
     for (const s of stars) {
       const i = (s.y * W + s.x) * 4
-      const a = starA * s.b
+      const a = starA * s.b * (1 - .35 * moonlight)
       d[i] += (235 - d[i]) * a; d[i + 1] += (238 - d[i + 1]) * a; d[i + 2] += (255 - d[i + 2]) * a
     }
   }
-  drawSeasonalSky(d, W, H, scene, props.season, starA)
+  drawSeasonalSky(d, W, H, scene, props.season, starA * (1 - .55 * moonlight))
+  drawMoon(d, W, H, moon, night)
   drawBranch(d, W, branch, props.season, props.sky)
   ctx.putImageData(img, 0, 0)
   // 粒子层与天空同一网格；花叶像素作为飘落粒子的出生点，颜色随天色与枝条一致。
@@ -128,7 +141,8 @@ function startMotion() {
 }
 
 let raf = 0
-const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw) }
+// 已排队就不再重排：延时播放时每帧都会改天色，先取消再请求会让 draw 永远被推到下一帧。
+const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw() }) }
 watch([() => props.sky, () => props.season], schedule)
 onMounted(() => {
   draw()

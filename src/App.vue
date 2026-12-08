@@ -81,13 +81,47 @@ function nameClick() {
   manualSeason.value = SEASONS[(index + 1) % SEASONS.length].id
 }
 
+// 延时摄影：24 小时在 20 秒内播完。播完回到开始前的状态；中途点按、拖动或按 Esc 停在当前时刻。
+const TIMELAPSE_MS = 20_000
+const playing = ref(false)
+let playRaf = 0, playStart = 0, playFrom = 0, playWasLive = false
+function playFrame(now) {
+  if (!playStart) playStart = now
+  const progress = (now - playStart) / TIMELAPSE_MS
+  if (progress >= 1) {
+    stopTimelapse()
+    if (playWasLive) liveClock()
+    else manualTime.value = new Date(playFrom)
+    return
+  }
+  manualTime.value = new Date(playFrom + progress * 86_400_000)
+  playRaf = requestAnimationFrame(playFrame)
+}
+function startTimelapse() {
+  if (playing.value) return
+  playWasLive = !manualTime.value
+  playFrom = +(manualTime.value ?? new Date())
+  playStart = 0
+  playing.value = true
+  playRaf = requestAnimationFrame(playFrame)
+}
+function stopTimelapse() {
+  cancelAnimationFrame(playRaf)
+  playing.value = false
+}
+function onKey(event) {
+  if (event.key === 'Escape' && playing.value) stopTimelapse()
+}
+
 function setClock(value) {
+  stopTimelapse()
   const date = timeOnDate(manualTime.value ?? new Date(), value, activeLocation.value.timezone)
   if (!date) return
   manualTime.value = date
 }
 
 function liveClock() {
+  if (playing.value) { stopTimelapse(); return }
   now.value = new Date()
   manualTime.value = null
 }
@@ -98,8 +132,9 @@ onMounted(() => {
   updateMobile()
   mobileQuery.addEventListener('change', updateMobile)
   timer = setInterval(() => { now.value = new Date() }, 30_000)
+  addEventListener('keydown', onKey)
 })
-onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); locationRequest++; locationController?.abort() })
+onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); stopTimelapse(); removeEventListener('keydown', onKey); locationRequest++; locationController?.abort() })
 
 watchEffect(() => {
   document.documentElement.dataset.theme = sky.value.dark ? 'dark' : 'light'
@@ -112,7 +147,7 @@ const sunAltitude = computed(() => `${sky.value.alt >= 0 ? '+' : ''}${sky.value.
 
 <template>
   <SkyCanvas :sky="sky" :season="season" />
-  <TimeRuler :time="clockTime" :simulated="!!manualTime" @change="setClock" @live="liveClock" />
+  <TimeRuler :time="clockTime" :simulated="!!manualTime" :playing="playing" @change="setClock" @live="liveClock" @timelapse="startTimelapse" />
   <main class="container">
     <Profile class="enter" style="--d: 0" @name-click="nameClick" />
     <Menu class="enter" style="--d: 1" />

@@ -197,3 +197,44 @@ test('particles advance smoothly with any frame interval', () => {
   sys.list.slice(0, before.length).forEach((p, i) => assert(Math.abs(p.y - before[i]) < .1))
   assert(particlePixels(sys).some(([x, y]) => !Number.isInteger(x) || !Number.isInteger(y)))
 })
+
+import { drawMoon, moonAt, moonlight, moonPlacement } from '../src/moon.js'
+const BEIJING = { lat: 39.9, lng: 116.4 }
+// 统计月盘内的受照像素，返回数量与受照部分的平均偏移（相对圆心）。
+const litPixels = (moon, W = 200, H = 160) => {
+  const d = frame(W, H)
+  drawMoon(d, W, H, moon, 1)
+  const { x, y } = moonPlacement(W, H, moon)
+  let n = 0, sx = 0, sy = 0
+  for (let i = 0; i < d.length; i += 4) if (d[i] > 150) { n++; sx += (i / 4) % W - x; sy += Math.floor(i / 4 / W) - y }
+  return { n, dx: sx / n, dy: sy / n }
+}
+test('moon phase controls how much of the disk is lit, and the lit side follows the bright limb', () => {
+  const base = { alt: 40, az: 180, phase: .25, bright: -Math.PI / 2 }
+  assert.equal(litPixels({ ...base, fraction: 0 }).n, 0)
+  const quarter = litPixels({ ...base, fraction: .5 }), full = litPixels({ ...base, fraction: 1 }), crescent = litPixels({ ...base, fraction: .15 })
+  assert(crescent.n < quarter.n && quarter.n < full.n)
+  // bright = -90° 即亮边朝西（屏幕右侧）。
+  assert(quarter.dx > 1 && Math.abs(quarter.dy) < .5)
+  assert(litPixels({ ...base, fraction: .5, bright: Math.PI / 2 }).dx < -1)
+})
+test('a real waxing crescent at dusk faces the set sun and is drawn only above the horizon', () => {
+  // 2026-12-13 18:00 北京：太阳刚落在西南偏西，娥眉月在西南，亮边应朝右下。
+  const moon = moonAt(new Date('2026-12-13T18:00:00+08:00'), BEIJING)
+  assert(moon.alt > 10 && moon.fraction > .1 && moon.fraction < .25)
+  const lit = litPixels(moon)
+  assert(lit.n > 0 && lit.dx > 0 && lit.dy > 0)
+  // 月亮在地平线以下时不绘制，也不产生月光。
+  const below = { ...moon, alt: -20 }
+  const d = frame(200, 160)
+  drawMoon(d, 200, 160, below, 1)
+  assert.deepEqual(d, frame(200, 160))
+  assert.equal(moonlight(below), 0)
+  assert(moonlight({ ...moon, alt: 50, fraction: 1 }) > .99)
+})
+test('moon stays inside the canvas horizontally at any azimuth', () => {
+  for (let az = 0; az < 360; az += 15) {
+    const { x, r } = moonPlacement(98, 211, { alt: 30, az })
+    assert(x - r >= 0 && x + r < 98, `azimuth ${az}`)
+  }
+})
