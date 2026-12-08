@@ -4,43 +4,17 @@ const random = (seed) => () => ((seed = seed * 16807 % 2147483647) / 2147483647)
 const clamp = (x) => Math.max(0, Math.min(1, x))
 const COOL = [222, 231, 248], BLUE = [205, 222, 255], WARM = [255, 214, 170]
 
-function clearance(x, y, boxes) {
-  let distance = Infinity
-  for (const b of boxes) {
-    distance = Math.min(distance, Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)))
-  }
-  return clamp(distance / 6)
-}
-
-// 优先寻找留白；手机无完整空位时使用低亮度背景构图。
-function orionBounds(W, H, boxes, mobile) {
+// 星座固定在右上角，与左上角的枝条错开；不随正文布局移动，正文可以叠在星空上。
+function orionBounds(W, H, mobile) {
   for (const height of mobile ? [24, 20, 16] : [38, 30, 24]) {
     const width = Math.round(height * .78)
-    for (let y = 5; y + height < H - 5; y += 3) {
-      for (let x = W - width - 6; x >= 6; x -= 3) {
-        if (!boxes.some(b => x < b.right + 4 && x + width > b.left - 4 && y < b.bottom + 4 && y + height > b.top - 4)) {
-          return { x, y, width, height }
-        }
-      }
-    }
+    if (width + 12 <= W && height + 10 <= H) return { x: W - width - 6, y: 5, width, height }
   }
-  if (!mobile) return null
-  const height = Math.min(24, H - 10), width = Math.min(Math.round(height * .78), W - 10)
-  if (width <= 0 || height <= 0) return null
-  const x = W - width - 5
-  let bestY = 5, bestScore = Infinity
-  for (let y = 5; y <= H - height - 5; y++) {
-    const overlap = boxes.reduce((sum, b) => sum
-      + Math.max(0, Math.min(x + width, b.right) - Math.max(x, b.left))
-      * Math.max(0, Math.min(y + height, b.bottom) - Math.max(y, b.top)), 0)
-    const score = overlap + Math.abs(y - H * .45) * .01
-    if (score < bestScore) { bestScore = score; bestY = y }
-  }
-  return { x, y: bestY, width, height, background: true }
+  return null
 }
 
 // 银河光带：中心线 a·u + b·v = c（u、v 为归一化坐标），half 为半宽占短边的比例。
-function bandField(W, H, boxes, mobile, { a, b, c, half }) {
+function bandField(W, H, { a, b, c, half }) {
   const dust = new Float32Array(W * H)
   const short = Math.min(W, H)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -48,22 +22,20 @@ function bandField(W, H, boxes, mobile, { a, b, c, half }) {
     const distance = Math.abs(a * u + b * v - c) / Math.hypot(a / W, b / H)
     const edge = clamp(1 - distance / (short * half))
     const cloud = .58 + .20 * Math.sin(u * 23 + v * 17) + .12 * Math.sin(u * 53 - v * 29)
-    // 手机正文占据大部分屏幕：云带减弱但保持连续，亮星仍完全避让。
-    const visibility = clearance(x, y, boxes)
-    dust[y * W + x] = edge ** 2 * cloud * (mobile ? .32 + .68 * visibility : visibility)
+    dust[y * W + x] = edge ** 2 * cloud
   }
   return dust
 }
 
 // 固定数量的归一化候选点：缩放只改变坐标，不重新抽取形状。
-function bandStars(dust, W, H, boxes, seed, density = 1) {
+function bandStars(dust, W, H, seed, density = 1) {
   const rnd = random(seed)
   const stars = []
   for (let i = 0; i < 900; i++) {
     const x = Math.min(W - 1, Math.floor(rnd() * W))
     const y = Math.min(H - 1, Math.floor(rnd() * H))
     const b = .12 + rnd() * .30
-    if (dust[y * W + x] > .08 && i < W * H / 150 * density) stars.push({ x, y, b: b * clearance(x, y, boxes) })
+    if (dust[y * W + x] > .08 && i < W * H / 150 * density) stars.push({ x, y, b })
   }
   return stars
 }
@@ -78,12 +50,12 @@ const BANDS = {
   winter: { gain: 8, tint: [.70, .84, 1] },
 }
 
-export function createSeasonalSky(W, H, boxes = [], mobile = false) {
+export function createSeasonalSky(W, H, mobile = false) {
   const short = Math.min(W, H)
-  const orion = orionBounds(W, H, boxes, mobile)
+  const orion = orionBounds(W, H, mobile)
   // 夏季银河中心由左下向右上延伸，宽度约为短边的 22%。
-  const dust = bandField(W, H, boxes, mobile, { a: 1, b: .72, c: .84, half: .11 })
-  const stars = bandStars(dust, W, H, boxes, 9173)
+  const dust = bandField(W, H, { a: 1, b: .72, c: .84, half: .11 })
+  const stars = bandStars(dust, W, H, 9173)
   // 冬季银河从猎户座左（东）侧擦过；没有星座位置时取默认走向。
   const winterC = orion ? (orion.x - short * .075) / W + .3 * (orion.y + orion.height / 2) / H : .88
   const fields = {
@@ -94,18 +66,17 @@ export function createSeasonalSky(W, H, boxes = [], mobile = false) {
   const bands = {}
   let seed = 4421
   for (const [season, field] of Object.entries(fields)) {
-    const d = bandField(W, H, boxes, mobile, field)
-    bands[season] = { dust: d, stars: bandStars(d, W, H, boxes, seed += 977, BANDS[season].gain / 18) }
+    const d = bandField(W, H, field)
+    bands[season] = { dust: d, stars: bandStars(d, W, H, seed += 977, BANDS[season].gain / 18) }
   }
 
-  // 星座之外的亮星与深空天体；位置随布局计算，靠近正文时淡出。
+  // 星座之外的亮星与深空天体，位置随星座推算。
   const unit = Math.max(.6, Math.min(1.2, short / 200))
   const extras = { spring: [], autumn: [], winter: [] }
   const add = (season, x, y, color, alpha, major) => {
     x = Math.round(x); y = Math.round(y)
     if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return
-    const visible = clearance(x, y, boxes)
-    if (visible > 0) extras[season].push({ x, y, color, alpha: alpha * visible, major })
+    extras[season].push({ x, y, color, alpha, major })
   }
   // 仙后座的 W 落在秋季银河里。
   const cx = W * (.45 + .4 * .09), cy = Math.max(6, H * .09)
@@ -174,16 +145,15 @@ export function drawSeasonalSky(d, W, H, scene, season, strength) {
       pixel(d, W, H, star.x + dx, star.y + dy, star.color, star.alpha * strength * .23)
     }
   }
-  // 春季北斗七星、秋季飞马座大四边形、冬季猎户座共用同一块留白；氛围构图，不是真实星图。
+  // 春季北斗七星、秋季飞马座大四边形、冬季猎户座共用右上角同一块位置；氛围构图，不是真实星图。
   const points = CONSTELLATIONS[season]
   if (points && scene.orion) {
     const { x, y, width, height } = scene.orion
-    const visibility = scene.orion.background ? .55 : 1
     for (const [u, v, color, alpha, major] of points) {
       const sx = Math.round(x + u * width), sy = Math.round(y + v * height)
-      pixel(d, W, H, sx, sy, color, alpha * strength * visibility)
+      pixel(d, W, H, sx, sy, color, alpha * strength)
       if (major) for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        pixel(d, W, H, sx + dx, sy + dy, color, alpha * strength * visibility * .23)
+        pixel(d, W, H, sx + dx, sy + dy, color, alpha * strength * .23)
       }
     }
   }

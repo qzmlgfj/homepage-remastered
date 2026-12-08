@@ -13,8 +13,8 @@ const Q = 5 // 量化步长，越大颗粒越明显
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16 - 0.5)
 
 let stars = []
-let scene, sceneKey = '', observer, disposed = false
-let branch = [], branchKey = ''
+let scene, sceneKey = '', observer
+let branch = []
 function seedStars(W, H) {
   let s = 514
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
@@ -32,21 +32,13 @@ function draw() {
   if (el.width !== W || el.height !== H) { el.width = W; el.height = H; seedStars(W, H) }
   const ctx = el.getContext('2d')
   if (!ctx) return
-  const boxes = [...document.querySelectorAll('.profile, .menu, .caption, .time-ruler')].map(node => {
-    const r = node.getBoundingClientRect()
-    return { left: Math.floor(r.left / PX), right: Math.ceil(r.right / PX), top: Math.floor(r.top / PX), bottom: Math.ceil(r.bottom / PX) }
-  })
-  const key = JSON.stringify([W, H, boxes])
-  const nextBranchKey = key + props.season
-  if (nextBranchKey !== branchKey) { branch = createBranch(W, H, boxes, props.season); branchKey = nextBranchKey }
-  const nextSceneKey = nextBranchKey
-  if (nextSceneKey !== sceneKey) {
-    const sceneryBoxes = branch.length ? [...boxes, {
-      left: Math.min(...branch.map(p => p.x)), right: Math.max(...branch.map(p => p.x)),
-      top: 0, bottom: Math.max(...branch.map(p => p.y)),
-    }] : boxes
-    scene = createSeasonalSky(W, H, sceneryBoxes, window.innerWidth <= 768)
-    sceneKey = nextSceneKey
+  // 星空只取决于画布尺寸与季节，不避让正文，滚动和布局变化都不会重排。
+  const mobile = window.innerWidth <= 768
+  const key = JSON.stringify([W, H, mobile, props.season])
+  if (key !== sceneKey) {
+    branch = createBranch(W, H, props.season)
+    scene = createSeasonalSky(W, H, mobile)
+    sceneKey = key
   }
   const img = ctx.createImageData(W, H)
   const d = img.data
@@ -144,22 +136,15 @@ onMounted(() => {
   motionQuery.addEventListener('change', startMotion)
   startMotion()
   window.addEventListener('resize', schedule)
-  window.addEventListener('scroll', schedule, { passive: true })
-  document.addEventListener('animationend', schedule)
   observer = new ResizeObserver(schedule)
   observer.observe(canvas.value)
-  document.querySelectorAll('.profile, .menu, .caption, .time-ruler').forEach(node => observer.observe(node))
-  document.fonts.ready.then(() => { if (!disposed) schedule() })
 })
 onBeforeUnmount(() => {
-  disposed = true
   cancelAnimationFrame(raf)
   cancelAnimationFrame(fxRaf)
   motionQuery?.removeEventListener('change', startMotion)
   observer?.disconnect()
   window.removeEventListener('resize', schedule)
-  window.removeEventListener('scroll', schedule)
-  document.removeEventListener('animationend', schedule)
 })
 </script>
 
@@ -174,7 +159,8 @@ onBeforeUnmount(() => {
   inset: 0;
   width: 100vw;
   height: 100vh;
-  height: 100dvh;
+  /* 用最大视口高度：移动端地址栏伸缩时 dvh 会变，导致画布尺寸变化、星空整体重排 */
+  height: 100lvh;
   image-rendering: pixelated;
   z-index: 0;
   pointer-events: none;

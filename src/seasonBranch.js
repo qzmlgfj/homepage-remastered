@@ -182,8 +182,8 @@ function decorate(season, scale, wood, put, has) {
   }
 }
 
-export function createBranch(W, H, _boxes, season) {
-  // 连续缩放，不在 768px 切换造型，也不因正文避让而删除整根枝条。
+export function createBranch(W, H, season) {
+  // 连续缩放，不在 768px 切换造型。
   const width = Math.min(84, Math.max(36, 48 + (W * 4 - 390) / 20))
   const scale = Math.min(width / 84, (W - 1) / 72, (H - 1) / 68)
   const inside = (x, y) => x >= 0 && x < W && y >= 0 && y < H
