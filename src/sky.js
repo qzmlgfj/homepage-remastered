@@ -3,6 +3,7 @@
 import { getPosition, getTimes } from 'suncalc'
 import { seasonAt } from './seasons.js'
 import { moonAt, moonlight } from './moon.js'
+import { meteorActivity } from './meteors.js'
 
 export const LOCATION = { name: 'Beijing', lat: 39.9, lng: 116.4, timezone: 'Asia/Shanghai' }
 
@@ -136,12 +137,18 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const shadowColor = mix(mix(hex('#1e2a48'), hex('#36496e'), beltTone), hex(tint.twilight[0]), .12)
 
   const dark = lum(mid) < 0.22
+  const stars = alt < -6 ? Math.min(1, (-6 - alt) / 8) : 0
   const moon = moonAt(date, loc)
+  const moonLevel = moonlight(moon)
+  const { rate: baseMeteorRate, shower: meteorShower } = meteorActivity(date)
+  // 流星只在夜里出现，月光越亮越少；日期判断留在纯函数里，画布直接读取。
+  const meteorRate = baseMeteorRate * stars * (1 - .55 * moonLevel)
   return {
     alt, morning, top, mid, horizon, sunX, glow, glowColor,
     belt, beltColor, shadowColor, dark,
-    stars: alt < -6 ? Math.min(1, (-6 - alt) / 8) : 0,
-    moon, moonlight: moonlight(moon),
+    stars,
+    moon, moonlight: moonLevel,
+    meteorRate, meteorShower,
     times,
   }
 }

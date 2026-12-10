@@ -1,0 +1,145 @@
+// 夜间像素流星与流星雨：纯逻辑与固定种子推进，与季节粒子共用 fx 层。
+// 坐标单位与天空画布一致（1 单位 = 4 CSS 像素），只在画面上半部出现。
+export const METEOR_HEAD = 'rgb(244,249,255)'
+export const METEOR_TAIL = 'rgb(206,226,255)'
+
+// 主要流星雨极大值（UTC 月/日）与辐射点（归一化画布坐标，位于画外上方）。
+export const SHOWERS = [
+  { id: 'quadrantids', month: 1, day: 4, radiant: [.15, -.08] },
+  { id: 'perseids', month: 8, day: 13, radiant: [.85, -.08] },
+  { id: 'geminids', month: 12, day: 14.5, radiant: [.82, -.08] },
+]
+
+const BASE_RATE = 1 / 60
+const PEAK_RATE = 1 / 5.5
+const HALF_DAYS = 2.5
+const MAX_METEORS = 6
+
+const smooth = (t) => t * t * (3 - 2 * t)
+
+function dayOfYear(date) {
+  const y = date.getUTCFullYear()
+  const start = Date.UTC(y, 0, 1)
+  const yearDays = (Date.UTC(y + 1, 0, 1) - start) / 86_400_000
+  return { y, doy: (+date - start) / 86_400_000, yearDays }
+}
+
+// 计算当前日期的流星基础频率（颗/秒）及主流星雨信息，峰值前后约 ±2 天平滑过渡。
+export function meteorActivity(date) {
+  const { y, doy, yearDays } = dayOfYear(date)
+  let best = null
+  let bestWeight = 0
+  for (const s of SHOWERS) {
+    const peakDoy = (Date.UTC(y, s.month - 1, 1) - Date.UTC(y, 0, 1)) / 86_400_000 + (s.day - 1)
+    let diff = Math.abs(doy - peakDoy)
+    diff = Math.min(diff, yearDays - diff)
+    const w = smooth(Math.max(0, 1 - diff / HALF_DAYS))
+    if (w > bestWeight) { bestWeight = w; best = s }
+  }
+  const rate = BASE_RATE + (PEAK_RATE - BASE_RATE) * bestWeight
+  return {
+    rate,
+    shower: bestWeight > 0 ? { id: best.id, weight: bestWeight, prob: (rate - BASE_RATE) / rate, radiant: best.radiant } : null,
+  }
+}
+
+export const meteorRate = (date) => meteorActivity(date).rate
+
+export function createMeteors(seed = 1) {
+  let s = seed >>> 0 || 1
+  const rnd = () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 >>> 0) / 4294967296)
+  // 泊松过程等待间隔（均值 1），让偶发流星分布更自然。
+  const nextWait = () => -Math.log(Math.max(1e-7, rnd()))
+  return { list: [], rnd, nextWait, carry: 0, next: nextWait() }
+}
+
+function spawnMeteor(sys, W, H, shower) {
+  const { rnd } = sys
+  const maxY = Math.max(0, Math.floor(H * .48))
+  if (W < 4 || maxY < 2) return null
+  const life = .42 + rnd() * .52
+  let dist = Math.max(6, Math.min(W, H) * (.14 + rnd() * .16))
+  let x, y, ux, uy
+
+  if (shower && rnd() < shower.prob) {
+    const rx = shower.radiant[0] * W
+    const ry = shower.radiant[1] * H
+    // 出生点取在辐射点异侧，保证流星群沿同一辐射方向斜向划过。
+    x = shower.radiant[0] > .5 ? W * (.18 + rnd() * .56) : W * (.26 + rnd() * .56)
+    y = Math.min(maxY * .65, H * (.04 + rnd() * .24))
+    x = Math.max(0, Math.min(W - 1, x))
+    y = Math.max(0, Math.min(maxY, y))
+    const angle = Math.atan2(y - ry, x - rx) + (rnd() - .5) * .14
+    ux = Math.cos(angle); uy = Math.sin(angle)
+    if (uy < .22) {
+      ux = (ux < 0 ? -1 : 1) * Math.sqrt(1 - .22 * .22)
+      uy = .22
+    }
+    let limit = dist
+    if (ux > 1e-4) limit = Math.min(limit, (W - 1 - x) / ux)
+    else if (ux < -1e-4) limit = Math.min(limit, -x / ux)
+    if (uy > 1e-4) limit = Math.min(limit, (maxY - y) / uy)
+    dist = Math.max(0, limit * .999)
+    if (dist < 2) return null
+  } else {
+    const dir = rnd() < .5 ? 1 : -1
+    const pitch = .28 + rnd() * .72
+    ux = Math.cos(pitch) * dir
+    uy = Math.sin(pitch)
+    const maxDist = Math.min((W - 1) / Math.max(1e-4, Math.abs(ux)), maxY / Math.max(1e-4, uy))
+    dist = Math.min(dist, maxDist) * .999
+    if (dist < 2) return null
+    const minX = Math.max(0, -ux * dist)
+    const maxX = Math.min(W - 1, W - 1 - ux * dist)
+    x = minX + rnd() * Math.max(0, maxX - minX)
+    y = rnd() * Math.max(0, maxY - uy * dist)
+  }
+
+  const speed = dist / life
+  return {
+    x, y, ux, uy, vx: ux * speed, vy: uy * speed, speed,
+    age: 0, life, tail: 4 + Math.floor(rnd() * 4), bright: .78 + rnd() * .22,
+  }
+}
+
+// 推进 dt 秒；白天或 stars <= 0 时立即清空，不依赖季节切换。
+export function tickMeteors(sys, { W, H, rate = 0, shower = null, stars = 1 }, dt = .05) {
+  if (stars <= 0) { sys.list = []; return }
+  if (rate > 0) {
+    sys.carry += rate * dt
+    while (sys.carry >= sys.next) {
+      sys.carry -= sys.next
+      sys.next = sys.nextWait()
+      if (sys.list.length < MAX_METEORS) {
+        const m = spawnMeteor(sys, W, H, shower)
+        if (m) sys.list.push(m)
+      }
+    }
+  }
+  for (const m of sys.list) m.age += dt
+  sys.list = sys.list.filter(m => m.age < m.life)
+}
+
+// 返回本帧要画的方块：[x, y, alpha, head]，坐标保证落在画布上半部范围内。
+export function meteorPixels(sys, strength = 1) {
+  if (strength <= 0) return []
+  const out = []
+  for (const m of sys.list) {
+    const progress = m.age / m.life
+    const env = Math.min(1, progress / .15) * Math.min(1, (1 - progress) / .45)
+    const headAlpha = Math.min(1, m.bright * env * strength)
+    if (headAlpha <= .02) continue
+    const hx = m.x + m.vx * m.age
+    const hy = m.y + m.vy * m.age
+    const traveled = m.speed * m.age
+    out.push([hx, hy, headAlpha, true])
+    for (let k = 1; k <= m.tail; k++) {
+      const back = k * 1.1
+      if (back > traveled) break
+      const a = m.bright * env * strength * (1 - k / (m.tail + 1)) ** 1.6 * .78
+      if (a <= .02) break
+      out.push([hx - m.ux * back, hy - m.uy * back, a, false])
+    }
+  }
+  return out
+}

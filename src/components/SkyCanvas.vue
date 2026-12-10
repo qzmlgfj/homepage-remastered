@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
 import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
 import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
+import { METEOR_HEAD, METEOR_TAIL, createMeteors, meteorPixels, tickMeteors } from '../meteors.js'
 import { MOON_GLOW, drawMoon, moonGlow } from '../moon.js'
 import { beltWeights } from '../sky.js'
 
@@ -116,6 +117,7 @@ function draw() {
 // 粒子动画：每帧按真实间隔推进并重画粒子层，跟随屏幕刷新率；减少动态效果时不启动。
 let emitters = [], fxColors = [], fxScale = PX, fxW = 1, fxH = 1
 const particles = createParticles(7)
+const meteors = createMeteors(19)
 const FIREFLY = 'rgb(226,242,138)'
 let fxRaf = 0, lastFrame = 0, motionQuery
 function paintFx() {
@@ -126,6 +128,12 @@ function paintFx() {
   for (const [x, y, tone, alpha] of particlePixels(particles)) {
     ctx.globalAlpha = alpha
     ctx.fillStyle = tone === 'fly' ? FIREFLY : fxColors[tone] ?? FIREFLY
+    ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
+  }
+  const meteorAlpha = props.sky.stars * (1 - .4 * (props.sky.moonlight ?? 0))
+  for (const [x, y, alpha, head] of meteorPixels(meteors, meteorAlpha)) {
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = head ? METEOR_HEAD : METEOR_TAIL
     ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
   }
   ctx.globalAlpha = 1
@@ -139,13 +147,22 @@ function frame(now) {
   const state = { W: fxW, H: fxH, season: props.season, emitters, night: props.sky.stars }
   // 开场或换季时先在后台预演 45 秒，让画面一出现就处于稳定的飘落状态。
   if (particles.season !== props.season) for (let i = 0; i < 900; i++) tickParticles(particles, state)
-  if (dt > 0) tickParticles(particles, state, dt)
+  if (dt > 0) {
+    tickParticles(particles, state, dt)
+    tickMeteors(meteors, {
+      W: fxW, H: fxH,
+      rate: props.sky.meteorRate ?? 0,
+      shower: props.sky.meteorShower ?? null,
+      stars: props.sky.stars,
+    }, dt)
+  }
   paintFx()
 }
 function startMotion() {
   cancelAnimationFrame(fxRaf)
   particles.list = []
   particles.season = null
+  meteors.list = []
   lastFrame = 0
   if (motionQuery.matches) paintFx()
   else fxRaf = requestAnimationFrame(frame)
