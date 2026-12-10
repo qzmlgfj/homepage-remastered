@@ -41,26 +41,82 @@ test('2026 Spring Festival: 2/16 (腊月廿九) Chuxi through 3/3 (正月十五)
   assert.equal(day16Night.fireworks, false)
 })
 
-test('2027 lunar dates match actual Intl Chinese calendar output (2/6 Chuxi, 2/21 Yuanxiao)', () => {
-  // 实测 Node/Chrome ICU：2027-02-05 为腊月廿九，2027-02-06 为腊月三十（次日正月初一），2027-02-21 为正月十五
-  assert.deepEqual(lunarDate(bj('2027-02-05T21:00:00')), { month: 12, day: 29, leap: false, chuxi: false })
-  assert.equal(festivalAt(bj('2027-02-05T21:00:00')).lanterns, false)
+test('2027 official Spring Festival correction: 2/5 Chuxi, 2/6 CNY, 2/20 Yuanxiao', () => {
+  // 2027 官方正月初一为 2027-02-06（除夕 2027-02-05，正月十五元宵 = 初一 + 14 天 = 2027-02-20，正月十六普通夜 2027-02-21）。
+  assert.deepEqual(lunarDate(bj('2027-02-04T21:00:00')), { month: 12, day: 28, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2027-02-04T21:00:00')).lanterns, false)
+  assert.equal(festivalAt(bj('2027-02-04T21:00:00')).fireworks, false)
 
-  assert.deepEqual(lunarDate(bj('2027-02-06T21:00:00')), { month: 12, day: 30, leap: false, chuxi: true })
-  const f2027Chuxi = festivalAt(bj('2027-02-06T21:00:00'))
-  assert.equal(f2027Chuxi.lanterns, true)
-  assert.equal(f2027Chuxi.fireworks, true)
-  assert.equal(f2027Chuxi.lichun, true)
+  // 2027-02-05 除夕：白天有灯笼无星星/烟花条件，夜里有灯笼与烟花
+  assert.deepEqual(lunarDate(bj('2027-02-05T11:00:00')), { month: 12, day: 29, leap: false, chuxi: true })
+  assert.equal(festivalAt(bj('2027-02-05T11:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2027-02-05T11:00:00')).fireworks, false)
+  assert.equal(skyAt(bj('2027-02-05T12:00:00'), LOCATION, 'winter').stars, 0)
 
-  assert.deepEqual(lunarDate(bj('2027-02-20T21:00:00')), { month: 1, day: 14, leap: false, chuxi: false })
+  const f2027ChuxiNight = festivalAt(bj('2027-02-05T21:00:00'))
+  assert.equal(f2027ChuxiNight.lanterns, true)
+  assert.equal(f2027ChuxiNight.fireworks, true)
+  assert.equal(f2027ChuxiNight.lichun, true)
+
+  // 2027-02-06 初一：白天灯笼仍挂，夜有烟花
+  assert.deepEqual(lunarDate(bj('2027-02-06T12:00:00')), { month: 1, day: 1, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2027-02-06T12:00:00')).lanterns, true)
+  assert.equal(skyAt(bj('2027-02-06T12:00:00'), LOCATION, 'winter').stars, 0)
+
+  const f2027CnyNight = festivalAt(bj('2027-02-06T21:00:00'))
+  assert.equal(f2027CnyNight.lanterns, true)
+  assert.equal(f2027CnyNight.fireworks, true)
+  assert.equal(f2027CnyNight.lichun, true)
+
+  // 2027-02-10 初五白天：有灯笼与立春花，白天无星光故不放烟花
+  assert.deepEqual(lunarDate(bj('2027-02-10T12:00:00')), { month: 1, day: 5, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2027-02-10T12:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2027-02-10T12:00:00')).lichun, true)
+  assert.equal(skyAt(bj('2027-02-10T12:00:00'), LOCATION, 'winter').stars, 0)
+
+  // 2027-02-19 正月十四夜、2027-02-20 正月十五元宵夜有烟花，2027-02-21 正月十六普通夜无灯笼无烟花
+  assert.deepEqual(lunarDate(bj('2027-02-19T21:00:00')), { month: 1, day: 14, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2027-02-19T21:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2027-02-19T21:00:00')).fireworks, true)
+
+  assert.deepEqual(lunarDate(bj('2027-02-20T21:00:00')), { month: 1, day: 15, leap: false, chuxi: false })
   assert.equal(festivalAt(bj('2027-02-20T21:00:00')).lanterns, true)
   assert.equal(festivalAt(bj('2027-02-20T21:00:00')).fireworks, true)
+  assert.equal(festivalAt(bj('2027-02-21T02:00:00')).lanterns, false)
+  assert.equal(festivalAt(bj('2027-02-21T02:00:00')).fireworks, true)
 
-  assert.deepEqual(lunarDate(bj('2027-02-21T23:00:00')), { month: 1, day: 15, leap: false, chuxi: false })
-  assert.equal(festivalAt(bj('2027-02-21T23:00:00')).fireworks, true)
-  assert.equal(festivalAt(bj('2027-02-22T02:00:00')).lanterns, false)
-  assert.equal(festivalAt(bj('2027-02-22T02:00:00')).fireworks, true)
-  assert.equal(festivalAt(bj('2027-02-22T21:00:00')).fireworks, false)
+  assert.deepEqual(lunarDate(bj('2027-02-21T21:00:00')), { month: 1, day: 16, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2027-02-21T21:00:00')).lanterns, false)
+  assert.equal(festivalAt(bj('2027-02-21T21:00:00')).fireworks, false)
+
+  // 正月大月 30 天末（3/7）与二月初一（3/8）衔接正确
+  assert.deepEqual(lunarDate(bj('2027-03-07T12:00:00')), { month: 1, day: 30, leap: false, chuxi: false })
+  assert.deepEqual(lunarDate(bj('2027-03-08T12:00:00')), { month: 2, day: 1, leap: false, chuxi: false })
+})
+
+test('2030 official Spring Festival correction: 2/2 Chuxi, 2/3 CNY, 2/17 Yuanxiao', () => {
+  // 2030 官方正月初一为 2030-02-03，除夕 2030-02-02（腊月三十），元宵 2030-02-17；2/1 不应被误判为除夕
+  assert.deepEqual(lunarDate(bj('2030-02-01T21:00:00')), { month: 12, day: 29, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2030-02-01T21:00:00')).lanterns, false)
+  assert.equal(festivalAt(bj('2030-02-01T21:00:00')).fireworks, false)
+
+  assert.deepEqual(lunarDate(bj('2030-02-02T21:00:00')), { month: 12, day: 30, leap: false, chuxi: true })
+  assert.equal(festivalAt(bj('2030-02-02T21:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2030-02-02T21:00:00')).fireworks, true)
+
+  assert.deepEqual(lunarDate(bj('2030-02-03T21:00:00')), { month: 1, day: 1, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2030-02-03T21:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2030-02-03T21:00:00')).fireworks, true)
+
+  assert.deepEqual(lunarDate(bj('2030-02-17T21:00:00')), { month: 1, day: 15, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2030-02-17T21:00:00')).lanterns, true)
+  assert.equal(festivalAt(bj('2030-02-17T21:00:00')).fireworks, true)
+
+  assert.deepEqual(lunarDate(bj('2030-02-18T21:00:00')), { month: 1, day: 16, leap: false, chuxi: false })
+  assert.equal(festivalAt(bj('2030-02-18T21:00:00')).lanterns, false)
+  assert.equal(festivalAt(bj('2030-02-18T21:00:00')).fireworks, false)
+
+  assert.deepEqual(lunarDate(bj('2030-03-04T12:00:00')), { month: 2, day: 1, leap: false, chuxi: false })
 })
 
 test('Mid-Autumn Festival in 2026 and 2027 follows night-belonging lunar day', () => {
@@ -154,12 +210,18 @@ test('Intl unavailable or throwing disables all festival flags silently, and for
     assert.deepEqual(festivalAt(bj('2026-02-16T21:00:00')), {
       lanterns: false, fireworks: false, lichun: false, midautumn: false,
     })
+    assert.deepEqual(festivalAt(bj('2027-02-06T21:00:00')), {
+      lanterns: false, fireworks: false, lichun: false, midautumn: false,
+    })
 
     // 模拟 Intl 抛错
     Intl.DateTimeFormat = function () {
       throw new RangeError('unsupported calendar')
     }
     assert.deepEqual(festivalAt(bj('2026-02-16T21:00:00')), {
+      lanterns: false, fireworks: false, lichun: false, midautumn: false,
+    })
+    assert.deepEqual(festivalAt(bj('2027-02-06T21:00:00')), {
       lanterns: false, fireworks: false, lichun: false, midautumn: false,
     })
   } finally {

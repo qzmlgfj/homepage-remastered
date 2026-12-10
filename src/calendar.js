@@ -2,6 +2,27 @@
 const DAY_MS = 86_400_000
 const NONE = { lanterns: false, fireworks: false, lichun: false, midautumn: false }
 
+// Intl/ICU 在朔时贴近午夜的年份偏一天；按官方历法（紫金山/HKO）修正正月初一。
+const LUNAR_CORRECTIONS = {
+  '2027': { chineseNewYear: '2027-02-06' },
+  '2030': { chineseNewYear: '2030-02-03' },
+}
+
+function correctedLunarDate(local, today) {
+  const entry = LUNAR_CORRECTIONS[String(local.y)]
+  if (!entry?.chineseNewYear) return null
+  const [cy, cm, cd] = entry.chineseNewYear.split('-').map(Number)
+  const diff = Math.round((Date.UTC(local.y, local.m - 1, local.d) - Date.UTC(cy, cm - 1, cd)) / DAY_MS)
+  if (diff === -1) {
+    return { month: 12, day: !today.leap && today.month === 12 ? today.day : 30, leap: false, chuxi: true }
+  }
+  if (diff >= 0 && (diff < 29 || (diff === 29 && !today.leap && today.month === 1))) {
+    return { month: 1, day: diff + 1, leap: false, chuxi: false }
+  }
+  // 该年除夕已由官方正月初一唯一确定，其余日期沿用 Intl 但不再把偏差前一日误判为除夕。
+  return { ...today, chuxi: false }
+}
+
 const MONTH_NAMES = {
   正: 1, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6,
   七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 冬: 11, 十二: 12, 腊: 12, 臘: 12,
@@ -109,25 +130,31 @@ export function lunarDate(date, timeZone = 'Asia/Shanghai') {
     const today = parseLunarParts(fmt.formatToParts(date))
     if (!today) return null
 
-    // 除夕不一定是腊月三十（如 2025–2029 不少年份腊月仅 29 天），按次日是否为正月初一判断。
-    let chuxi = false
-    if (!today.leap && today.month === 12 && today.day >= 28) {
-      const nextCal = new Date(Date.UTC(local.y, local.m - 1, local.d + 1))
-      const nextY = nextCal.getUTCFullYear()
-      const nextM = nextCal.getUTCMonth() + 1
-      const nextD = nextCal.getUTCDate()
-      let nextDate = new Date(+date + DAY_MS)
-      const np = localDateParts(nextDate, timeZone)
-      if (!np || np.y !== nextY || np.m !== nextM || np.d !== nextD) {
-        const sameDay = np && np.y === local.y && np.m === local.m && np.d === local.d
-        nextDate = new Date(+date + (sameDay ? 30 : 18) * 3_600_000)
+    const corrected = correctedLunarDate(local, today)
+    let result
+    if (corrected) {
+      result = corrected
+    } else {
+      // 除夕不一定是腊月三十（如 2025–2029 不少年份腊月仅 29 天），按次日是否为正月初一判断。
+      let chuxi = false
+      if (!today.leap && today.month === 12 && today.day >= 28) {
+        const nextCal = new Date(Date.UTC(local.y, local.m - 1, local.d + 1))
+        const nextY = nextCal.getUTCFullYear()
+        const nextM = nextCal.getUTCMonth() + 1
+        const nextD = nextCal.getUTCDate()
+        let nextDate = new Date(+date + DAY_MS)
+        const np = localDateParts(nextDate, timeZone)
+        if (!np || np.y !== nextY || np.m !== nextM || np.d !== nextD) {
+          const sameDay = np && np.y === local.y && np.m === local.m && np.d === local.d
+          nextDate = new Date(+date + (sameDay ? 30 : 18) * 3_600_000)
+        }
+        const tomorrow = parseLunarParts(fmt.formatToParts(nextDate))
+        chuxi = Boolean(tomorrow && !tomorrow.leap && tomorrow.month === 1 && tomorrow.day === 1)
       }
-      const tomorrow = parseLunarParts(fmt.formatToParts(nextDate))
-      chuxi = Boolean(tomorrow && !tomorrow.leap && tomorrow.month === 1 && tomorrow.day === 1)
+      result = { ...today, chuxi }
     }
 
     if (lunarCache.size >= 512) lunarCache.clear()
-    const result = { ...today, chuxi }
     lunarCache.set(cacheKey, result)
     return result
   } catch {
