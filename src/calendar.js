@@ -1,6 +1,6 @@
 // 农历节日与节气纯函数判断：统一按中国传统历法与太阳黄经计算，不随南半球反转。
 const DAY_MS = 86_400_000
-const NONE = { lanterns: false, fireworks: false, lichun: false, midautumn: false }
+const NONE = { fireworks: false, lichun: false, midautumn: false }
 
 // Intl/ICU 在朔时贴近午夜的年份偏一天；按官方历法（紫金山/HKO）修正正月初一。
 const LUNAR_CORRECTIONS = {
@@ -176,14 +176,11 @@ const isSpring = (l) => Boolean(l && (l.chuxi || (!l.leap && l.month === 1 && l.
 const isMidAutumn = (l) => Boolean(l && !l.leap && l.month === 8 && l.day === 15)
 
 export function festivalAt(date, timeZone = 'Asia/Shanghai') {
-  const today = lunarDate(date, timeZone)
-  if (!today) return { ...NONE }
   // 烟花与中秋按"夜晚所属日期"（当前时刻 - 12h）判断，让除夕夜与十五夜延续到次日天亮。
   const night = lunarDate(new Date(+date - 12 * 3_600_000), timeZone)
   if (!night) return { ...NONE }
   const lon = solarLongitude(date)
   return {
-    lanterns: isSpring(today),
     fireworks: isSpring(night),
     lichun: lon >= 315 && lon < 330,
     midautumn: isMidAutumn(night),

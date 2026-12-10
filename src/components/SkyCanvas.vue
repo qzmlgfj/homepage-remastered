@@ -38,11 +38,10 @@ function draw() {
   if (!ctx) return
   // 星空只取决于画布尺寸、季节与节日枝头状态，不避让正文，滚动和布局变化都不会重排。
   const mobile = window.innerWidth <= 768
-  const lanterns = Boolean(props.sky.festival?.lanterns)
   const lichun = Boolean(props.sky.festival?.lichun)
-  const key = JSON.stringify([W, H, mobile, props.season, lanterns, lichun])
+  const key = JSON.stringify([W, H, mobile, props.season, lichun])
   if (key !== sceneKey) {
-    branch = createBranch(W, H, props.season, { lanterns, lichun })
+    branch = createBranch(W, H, props.season, { lichun })
     scene = createSeasonalSky(W, H, mobile)
     sceneKey = key
   }

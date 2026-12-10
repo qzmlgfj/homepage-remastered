@@ -34,10 +34,7 @@ test('Lichun adds early spring blossom clusters across all seasons and responsiv
         lichun.filter(p => p.tone < 2).map(p => `${p.x},${p.y},${p.tone}`).sort(),
         plain.filter(p => p.tone < 2).map(p => `${p.x},${p.y},${p.tone}`).sort(),
       )
-      const both = createBranch(W, H, season, { lanterns: true, lichun: true })
-      assert(both.some(p => p.kind === 'lantern'))
-      assert(both.some(p => p.kind === 'spring'))
-      const keys = both.map(p => `${p.x},${p.y}`)
+      const keys = lichun.map(p => `${p.x},${p.y}`)
       assert.equal(new Set(keys).size, keys.length)
     }
   }
