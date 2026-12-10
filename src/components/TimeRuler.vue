@@ -63,39 +63,27 @@ function wheelChange(event) {
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1)
   if (delta) changeMinutes(minutes.value + Math.max(-120, Math.min(120, delta)) / pixelsPerMinute)
 }
-// 长按 NOW 半秒开始延时摄影；长按触发后吞掉随之而来的 click，避免立刻又被停止。
-// 键盘的 Enter/空格由这里完全接管：浏览器按住 Enter 会随自动重复不断触发 click，
-// 各浏览器空格触发 click 的时机也不同。按下开始计时，松开时不到半秒算短按，按住超过半秒开始播放。
-let holdTimer = 0, held = false, keyDown = null
-const activationKey = (event) => event.key === 'Enter' || event.key === ' '
-function arm() {
+// 指针长按 NOW 半秒开始延时摄影；长按触发后吞掉随之而来的指针 click，避免立刻又被停止。
+// 未播放时短按回到现在，播放中短按（STOP）停在当前时刻。
+let holdTimer = 0, held = false
+function pointerHold(event) {
+  if (!event.isPrimary || event.button !== 0) return
   clearTimeout(holdTimer)
   held = false
   if (!props.playing) holdTimer = setTimeout(() => { held = true; emit('timelapse') }, 500)
 }
-function pointerHold(event) {
-  if (event.isPrimary && event.button === 0) arm()
-}
-function holdEnd() { clearTimeout(holdTimer) }
-function keyHold(event) {
-  if (!activationKey(event)) return
-  event.preventDefault()
-  if (event.repeat || keyDown) return
-  keyDown = event.key
-  arm()
-}
-function keyRelease(event) {
-  if (event.key !== keyDown) return
-  event.preventDefault()
-  keyDown = null
+function holdEnd(event) { if (event.isPrimary) clearTimeout(holdTimer) }
+function holdCancel(event) {
+  if (!event.isPrimary) return
   clearTimeout(holdTimer)
-  if (held) held = false
-  else emit('live')
+  held = false
 }
-// 屏幕阅读器等直接触发的 click（detail 为 0）照常回到现在；键盘按住期间产生的 click 已由上面处理。
-function liveClick() {
-  if (keyDown) return
-  if (held) { held = false; return }
+// detail 为 0 表示键盘或屏幕阅读器激活，并非长按松手产生的指针 click；即便长按后移出按钮松开残留 held，也不应吞掉。
+function liveClick(event) {
+  if (held) {
+    held = false
+    if (event.detail !== 0) return
+  }
   emit('live')
 }
 onBeforeUnmount(() => clearTimeout(holdTimer))
@@ -120,8 +108,8 @@ function tickLabel(value) {
       </div>
       <span class="ruler-pointer" aria-hidden="true" />
     </div>
-    <button class="ruler-live" :class="{ active: !simulated || playing, playing }" :title="playing ? '停在当前时刻' : '回到现在；长按播放 24 小时延时'" :aria-label="playing ? '停止延时播放' : '回到现在，长按播放 24 小时延时'"
-      @click="liveClick" @pointerdown="pointerHold" @pointerup="holdEnd" @pointercancel="holdEnd" @pointerleave="holdEnd" @keydown="keyHold" @keyup="keyRelease" @blur="keyDown = null; holdEnd()" @contextmenu.prevent>{{ playing ? 'STOP' : 'NOW' }}</button>
+    <button class="ruler-live" :class="{ active: !simulated || playing, playing }" :title="playing ? '停在当前时刻' : '回到现在；长按播放 24 小时延时'" :aria-label="playing ? '停止延时播放' : '回到现在'"
+      @click="liveClick" @pointerdown="pointerHold" @pointerup="holdEnd" @pointercancel="holdCancel" @pointerleave="holdEnd" @contextmenu.prevent>{{ playing ? 'STOP' : 'NOW' }}</button>
   </aside>
 </template>
 
