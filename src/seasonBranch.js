@@ -44,6 +44,13 @@ const WINTER = {
   buds: [[53, 33], [64, 49], [60, 57]],
   caps: [[60, 32], [65, 49], [65, 60]],
 }
+// 春节枝头红灯笼：4×5（桌面）与 3×4（小屏）像素造型，细绳接在枝干下方。
+const LANTERN_PALETTE = { s: '#6a554c', g: '#f0c45c', r: '#e2463a', d: '#a62624', t: '#e6a84c' }
+const LANTERN_NIGHT_GLOW = { s: .25, g: .78, r: .76, d: .58, t: .68 }
+const LANTERN_LARGE = ['.s..', '.gg.', 'rrrr', 'dddd', 'rrrr', '.gg.', '.t..']
+const LANTERN_SMALL = ['.s.', '.g.', 'rrr', 'ddd', '.g.', '.t.']
+// [x, y, 大屏额外垂线长度]：分挂在主枝下、上细枝下、下细枝下，错落不挡星座。
+const LANTERNS = [[39, 39, 1], [58, 33, 0], [61, 59, 1]]
 const LIGHTER = { 5: 2, 2: 3, 3: 4, 4: 4 }, DARKER = { 4: 3, 3: 2, 2: 5, 5: 5 }
 
 // 固定哈希，保证同样输入得到同样图形。
@@ -182,7 +189,7 @@ function decorate(season, scale, wood, put, has) {
   }
 }
 
-export function createBranch(W, H, season) {
+export function createBranch(W, H, season, { lanterns = false } = {}) {
   // 连续缩放，不在 768px 切换造型。
   const width = Math.min(84, Math.max(36, 48 + (W * 4 - 390) / 20))
   const scale = Math.min(width / 84, (W - 1) / 72, (H - 1) / 68)
@@ -196,7 +203,59 @@ export function createBranch(W, H, season) {
     if (inside(x, y) && !has(x, y)) decor.set(`${x},${y}`, { x, y, tone })
   }
   decorate(season in PALETTES ? season : 'spring', scale, wood, put, has)
+  if (lanterns) hangLanterns(W, H, scale, inside, has, decor)
   return [...wood, ...decor.values()]
+}
+
+function hangLanterns(W, H, scale, inside, has, decor) {
+  const large = scale >= .8
+  const sprite = large ? LANTERN_LARGE : LANTERN_SMALL
+  const sw = sprite[0].length
+  const glowRow = large ? 3 : 2
+  for (const [lx, ly, extra] of LANTERNS) {
+    const drop = large ? extra : 0
+    const sh = sprite.length + drop
+    const ax = Math.round(lx * scale)
+    const ay = Math.round(ly * scale)
+    const ox = Math.max(0, Math.min(W - sw, ax - 1))
+    const oy = Math.max(0, Math.min(H - sh, ay))
+    const place = (x, y, tone, glow = false) => {
+      if (!inside(x, y) || has(x, y)) return false
+      decor.set(`${x},${y}`, glow ? { x, y, tone, kind: 'lantern', glow: true } : { x, y, tone, kind: 'lantern' })
+      return true
+    }
+    for (let k = 0; k < drop; k++) place(ox + 1, oy + k, 's')
+    let glowSet = false
+    let firstBody = null
+    for (let y = 0; y < sprite.length; y++) {
+      for (let x = 0; x < sw; x++) {
+        const ch = sprite[y][x]
+        if (ch === '.') continue
+        const px = ox + x, py = oy + drop + y
+        const isCenter = y === glowRow && x === 1
+        if (place(px, py, ch, isCenter)) {
+          if (isCenter) glowSet = true
+          else if (!firstBody && (ch === 'r' || ch === 'd')) firstBody = { x: px, y: py, tone: ch }
+        }
+      }
+    }
+    if (!glowSet && firstBody) {
+      decor.set(`${firstBody.x},${firstBody.y}`, { ...firstBody, kind: 'lantern', glow: true })
+    }
+  }
+}
+
+function lanternColors(sky, daylight) {
+  const colors = {}
+  for (const [key, code] of Object.entries(LANTERN_PALETTE)) {
+    const base = hex(code)
+    const day = mix(base, sky.horizon, .12)
+    const night = key === 's'
+      ? sky.top.map(v => v * .65)
+      : mix(sky.top.map(v => v * .85), base, LANTERN_NIGHT_GLOW[key])
+    colors[key] = mix(night, day, daylight)
+  }
+  return colors
 }
 
 // 按当前天色给每个色阶调色；飘落粒子与枝条共用，保证颜色一致。
@@ -213,10 +272,41 @@ export function branchColors(season, sky) {
 }
 
 export function drawBranch(data, W, pixels, season, sky) {
+  const t = Math.max(0, Math.min(1, (sky.alt + 6) / 22))
+  const daylight = t * t * (3 - 2 * t)
+  const night = 1 - daylight
+  if (night > .01 && pixels.some(p => p.glow)) {
+    // 夜间为每盏灯笼叠加很克制的暖色微光，保证不影响下方正文可读性。
+    const H = Math.floor(data.length / (4 * W))
+    const R = 5
+    for (const p of pixels) {
+      if (!p.glow) continue
+      const x0 = Math.max(0, p.x - R), x1 = Math.min(W - 1, p.x + R)
+      const y0 = Math.max(0, p.y - R), y1 = Math.min(H - 1, p.y + R)
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const dist = Math.hypot(x - p.x, y - p.y) / R
+          if (dist >= 1) continue
+          const a = .11 * night * (1 - dist) ** 2
+          const offset = (y * W + x) * 4
+          data[offset] += (248 - data[offset]) * a
+          data[offset + 1] += (152 - data[offset + 1]) * a
+          data[offset + 2] += (72 - data[offset + 2]) * a
+        }
+      }
+    }
+  }
   const colors = branchColors(season, sky)
+  let lColors = null
   for (const p of pixels) {
     const offset = (p.y * W + p.x) * 4
     // 所有宽度固定淡化，不因正文碰撞切换；仍保留昼夜调色。
+    if (p.kind === 'lantern') {
+      lColors ??= lanternColors(sky, daylight)
+      const col = lColors[p.tone]
+      for (let c = 0; c < 3; c++) data[offset + c] += (col[c] - data[offset + c]) * .48
+      continue
+    }
     const opacity = p.tone >= 2 ? .48 : .22
     for (let c = 0; c < 3; c++) data[offset + c] += (colors[p.tone][c] - data[offset + c]) * opacity
   }

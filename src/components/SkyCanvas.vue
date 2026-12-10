@@ -4,6 +4,7 @@ import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
 import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
 import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
 import { METEOR_HEAD, METEOR_TAIL, createMeteors, meteorPixels, tickMeteors } from '../meteors.js'
+import { FIREWORK_COLORS, createFireworks, fireworkPixels, tickFireworks } from '../fireworks.js'
 import { MOON_GLOW, drawMoon, moonGlow } from '../moon.js'
 import { beltWeights } from '../sky.js'
 
@@ -35,11 +36,12 @@ function draw() {
   if (el.width !== W || el.height !== H) { el.width = W; el.height = H; seedStars(W, H) }
   const ctx = el.getContext('2d')
   if (!ctx) return
-  // 星空只取决于画布尺寸与季节，不避让正文，滚动和布局变化都不会重排。
+  // 星空只取决于画布尺寸、季节与节日枝头状态，不避让正文，滚动和布局变化都不会重排。
   const mobile = window.innerWidth <= 768
-  const key = JSON.stringify([W, H, mobile, props.season])
+  const lanterns = Boolean(props.sky.festival?.lanterns)
+  const key = JSON.stringify([W, H, mobile, props.season, lanterns])
   if (key !== sceneKey) {
-    branch = createBranch(W, H, props.season)
+    branch = createBranch(W, H, props.season, { lanterns })
     scene = createSeasonalSky(W, H, mobile)
     sceneKey = key
   }
@@ -110,7 +112,7 @@ function draw() {
   fxScale = PX * Math.min(2, window.devicePixelRatio || 1)
   fxW = W; fxH = H
   if (layer && (layer.width !== W * fxScale || layer.height !== H * fxScale)) { layer.width = W * fxScale; layer.height = H * fxScale; paintFx() }
-  emitters = branch.filter(p => p.tone >= 2)
+  emitters = branch.filter(p => !p.kind && p.tone >= 2)
   fxColors = branchColors(props.season, props.sky).map(c => `rgb(${c.join(',')})`)
 }
 
@@ -118,6 +120,7 @@ function draw() {
 let emitters = [], fxColors = [], fxScale = PX, fxW = 1, fxH = 1
 const particles = createParticles(7)
 const meteors = createMeteors(19)
+const fireworks = createFireworks(31)
 const FIREFLY = 'rgb(226,242,138)'
 let fxRaf = 0, lastFrame = 0, motionQuery
 function paintFx() {
@@ -134,6 +137,11 @@ function paintFx() {
   for (const [x, y, alpha, head] of meteorPixels(meteors, meteorAlpha)) {
     ctx.globalAlpha = alpha
     ctx.fillStyle = head ? METEOR_HEAD : METEOR_TAIL
+    ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
+  }
+  for (const [x, y, color, alpha] of fireworkPixels(fireworks, props.sky.stars)) {
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = FIREWORK_COLORS[color]
     ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
   }
   ctx.globalAlpha = 1
@@ -155,6 +163,11 @@ function frame(now) {
       shower: props.sky.meteorShower ?? null,
       stars: props.sky.stars,
     }, dt)
+    tickFireworks(fireworks, {
+      W: fxW, H: fxH,
+      active: Boolean(props.sky.festival?.fireworks),
+      stars: props.sky.stars,
+    }, dt)
   }
   paintFx()
 }
@@ -163,6 +176,8 @@ function startMotion() {
   particles.list = []
   particles.season = null
   meteors.list = []
+  fireworks.list = []
+  fireworks.carry = 0
   lastFrame = 0
   if (motionQuery.matches) paintFx()
   else fxRaf = requestAnimationFrame(frame)
