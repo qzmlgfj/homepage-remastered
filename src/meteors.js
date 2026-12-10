@@ -10,8 +10,8 @@ export const SHOWERS = [
   { id: 'geminids', month: 12, day: 14.5, radiant: [.82, -.08] },
 ]
 
-// 平时每分钟约 7 颗；流星雨峰值每秒约 2.5 颗，同屏常见好几道。
-const BASE_RATE = 1 / 8
+// 平时桌面约 7 颗/分（窄屏按宽度降频后更少）；流星雨峰值每秒 2.5 颗，到点要成片划过。
+const BASE_RATE = 1 / 13
 const PEAK_RATE = 2.5
 const HALF_DAYS = 3
 const MAX_METEORS = 20
@@ -59,24 +59,26 @@ function spawnMeteor(sys, W, H, shower) {
   const maxY = Math.max(0, Math.floor(H * .48))
   if (W < 4 || maxY < 2) return null
   // 路程按屏宽定：横跨过半屏宽，角度压得很平，否则走不远就掉出上部天区。
-  const want = Math.max(24, W * (.6 + rnd() * .35))
+  const want = Math.max(24, W * (.62 + rnd() * .33))
   let ux, uy
 
   if (shower && rnd() < shower.prob) {
-    const rx = shower.radiant[0] * W
-    const ry = shower.radiant[1] * H
-    // 方向取“背离辐射点”，所以同场流星的划痕会朝画外同一点收拢。
-    const pref = shower.radiant[0] > .5 ? W * (.34 + rnd() * .3) : W * (.36 + rnd() * .3)
-    const angle = Math.atan2(maxY * .5 - ry, pref - rx) + (rnd() - .5) * .14
+    const rx = shower.radiant[0]
+    const ry = shower.radiant[1]
+    // 在归一化天区坐标里求背离辐射点的方向，避免竖屏窄画布把轨迹拉得近乎垂直。
+    const tx = rx > .5 ? .06 + rnd() * .26 : .68 + rnd() * .26
+    const ty = .04 + rnd() * .16
+    const angle = Math.atan2(ty - ry, tx - rx) + (rnd() - .5) * .12
     ux = Math.cos(angle); uy = Math.sin(angle)
-    // 太陡会提前撞到上部天区下沿，把仰角压到至少 8°。
-    if (uy < .14) {
-      ux = (ux < 0 ? -1 : 1) * Math.sqrt(1 - .14 * .14)
-      uy = .14
+    // 限制落角约 9°–22°，兼顾辐射方向感与横跨半屏以上的长划痕。
+    const clampedUy = Math.max(.16, Math.min(.38, uy))
+    if (clampedUy !== uy) {
+      ux = (ux < 0 ? -1 : 1) * Math.sqrt(1 - clampedUy * clampedUy)
+      uy = clampedUy
     }
   } else {
     // 同一夜里所有流星朝同一侧飞：有流星雨就跟辐射点同向，否则固定朝左，免得两颗面对面撞上。
-    const pitch = .10 + rnd() * .34
+    const pitch = .10 + rnd() * .30
     ux = Math.cos(pitch) * (shower && shower.radiant[0] < .5 ? 1 : -1)
     uy = Math.sin(pitch)
   }
@@ -89,12 +91,13 @@ function spawnMeteor(sys, W, H, shower) {
   const x = minX + rnd() * Math.max(0, maxX - minX)
   const y = rnd() * Math.max(0, maxY - uy * dist)
 
-  // 速度压到 70–95 单位/秒（约 280–380 CSS px/秒），寿命由路程反推，长划痕才走得从容。
-  const speed = 70 + rnd() * 25
+  // 基准速度 78–104 单位/秒（桌面约 310–415 CSS px/秒），按屏宽温和缩放，窄屏不至于一闪而过。
+  const speedScale = Math.max(.52, Math.min(1.6, (W / 360) ** .65))
+  const speed = (78 + rnd() * 26) * speedScale
   return {
     x, y, ux, uy, vx: ux * speed, vy: uy * speed, speed,
     age: 0, life: Math.min(6, dist / speed), dist,
-    tail: Math.round((10 + rnd() * 8) * Math.max(.5, Math.min(1, W / 360))),
+    tail: Math.round((17 + rnd() * 10) * Math.max(.55, Math.min(1.25, W / 360))),
     bright: .78 + rnd() * .22,
   }
 }
@@ -124,7 +127,7 @@ export function meteorPixels(sys, strength = 1) {
   const out = []
   for (const m of sys.list) {
     const progress = m.age / m.life
-    const env = Math.min(1, progress / .15) * Math.min(1, (1 - progress) / .22)
+    const env = Math.min(1, progress / .10) * Math.min(1, (1 - progress) / .24)
     const headAlpha = Math.min(1, m.bright * env * strength)
     if (headAlpha <= .02) continue
     const hx = m.x + m.vx * m.age
@@ -132,9 +135,9 @@ export function meteorPixels(sys, strength = 1) {
     const traveled = m.speed * m.age
     out.push([hx, hy, headAlpha, true])
     for (let k = 1; k <= m.tail; k++) {
-      const back = k * 1.1
+      const back = k * .9
       if (back > traveled) break
-      const a = m.bright * env * strength * (1 - k / (m.tail + 1)) ** 1.6 * .78
+      const a = m.bright * env * strength * (1 - k / (m.tail + 1)) ** 1.65 * .76
       if (a <= .02) break
       out.push([hx - m.ux * back, hy - m.uy * back, a, false])
     }
