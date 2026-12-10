@@ -20,10 +20,10 @@ test('daytime never spawns meteors and clears active ones', () => {
   assert.equal(sys.list.length, 0)
 })
 
-test('meteor showers peak on Quadrantids, Perseids, and Geminids with smooth +/-2 day ramp', () => {
+test('meteor showers peak on Quadrantids, Perseids, and Geminids with smooth +/-3 day ramp', () => {
   const quiet = meteorRate(new Date('2026-11-01T22:00:00+08:00'))
   const geminids = meteorRate(new Date('2026-12-14T22:00:00+08:00'))
-  assert(quiet >= 1 / 90 && quiet <= 1 / 40, `quiet rate out of range: ${quiet}`)
+  assert(quiet >= 1 / 20 && quiet <= 1 / 6, `quiet rate out of range: ${quiet}`)
   assert(geminids > quiet * 8, `expected Geminids >> quiet (${geminids} vs ${quiet})`)
 
   for (const iso of [
@@ -34,9 +34,9 @@ test('meteor showers peak on Quadrantids, Perseids, and Geminids with smooth +/-
     '2026-12-14T22:00:00+08:00',
   ]) {
     const r = meteorRate(new Date(iso))
-    assert(r >= 1 / 8 && r <= 1 / 4, `${iso} peak rate out of 4-8s range: ${1 / r}s`)
+    assert(r >= 1.5 && r <= 3, `${iso} peak rate out of 1.5-3/s range: ${r}/s`)
   }
-  assert(meteorRate(new Date('2026-05-15T22:00:00+08:00')) <= 1 / 40)
+  assert(meteorRate(new Date('2026-05-15T22:00:00+08:00')) <= 1 / 6)
 
   // 峰值前后平滑过渡，并跨年连续。
   const d10 = meteorRate(new Date('2026-12-10T22:00:00+08:00'))

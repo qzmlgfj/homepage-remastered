@@ -10,10 +10,11 @@ export const SHOWERS = [
   { id: 'geminids', month: 12, day: 14.5, radiant: [.82, -.08] },
 ]
 
-const BASE_RATE = 1 / 60
-const PEAK_RATE = 1 / 5.5
-const HALF_DAYS = 2.5
-const MAX_METEORS = 6
+// 平时每分钟约 7 颗；流星雨峰值每秒约 2.5 颗，同屏常见好几道。
+const BASE_RATE = 1 / 8
+const PEAK_RATE = 2.5
+const HALF_DAYS = 3
+const MAX_METEORS = 20
 
 const smooth = (t) => t * t * (3 - 2 * t)
 
@@ -24,7 +25,7 @@ function dayOfYear(date) {
   return { y, doy: (+date - start) / 86_400_000, yearDays }
 }
 
-// 计算当前日期的流星基础频率（颗/秒）及主流星雨信息，峰值前后约 ±2 天平滑过渡。
+// 计算当前日期的流星基础频率（颗/秒）及主流星雨信息，峰值前后约 ±3 天平滑过渡。
 export function meteorActivity(date) {
   const { y, doy, yearDays } = dayOfYear(date)
   let best = null
@@ -106,7 +107,8 @@ function spawnMeteor(sys, W, H, shower) {
 export function tickMeteors(sys, { W, H, rate = 0, shower = null, stars = 1 }, dt = .05) {
   if (stars <= 0) { sys.list = []; return }
   if (rate > 0) {
-    sys.carry += rate * dt
+    // 窄屏天空小，按宽度降频，避免手机上挤成一片。
+    sys.carry += rate * Math.max(.45, Math.min(1, W / 300)) * dt
     while (sys.carry >= sys.next) {
       sys.carry -= sys.next
       sys.next = sys.nextWait()

@@ -143,7 +143,7 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const moonLevel = moonlight(moon)
   const { rate: baseMeteorRate, shower: meteorShower } = meteorActivity(date)
   // 流星只在夜里出现，月光越亮越少；日期判断留在纯函数里，画布直接读取。
-  const meteorRate = baseMeteorRate * stars * (1 - .55 * moonLevel)
+  const meteorRate = baseMeteorRate * stars * (1 - .4 * moonLevel)
   const festival = festivalAt(date, loc.timezone)
   return {
     alt, morning, top, mid, horizon, sunX, glow, glowColor,
