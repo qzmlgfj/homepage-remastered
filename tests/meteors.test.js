@@ -105,7 +105,7 @@ test('meteors stay deterministic, short-lived, upper-sky bounded, and have head-
   }
 })
 
-test('shower meteors follow radiant direction while sporadic meteors vary', () => {
+test('all meteors of a night share one direction, shower and sporadic alike', () => {
   const gem = meteorActivity(new Date('2026-12-14T22:00:00+08:00'))
   const collect = (rate, shower) => {
     const sys = createMeteors(11)
@@ -122,6 +122,11 @@ test('shower meteors follow radiant direction while sporadic meteors vary', () =
   }
   const showerDirs = collect(gem.rate, gem.shower)
   assert(showerDirs.left > showerDirs.right * 4, `expected Geminids predominantly leftward: ${JSON.stringify(showerDirs)}`)
+  // 同场流星雨里混入的零散流星必须跟着走，不能迎面飞。
+  assert.equal(showerDirs.right, 0, `head-on meteors during Geminids: ${JSON.stringify(showerDirs)}`)
   const sporadicDirs = collect(.2, null)
-  assert(sporadicDirs.left > 10 && sporadicDirs.right > 10, `expected sporadic both directions: ${JSON.stringify(sporadicDirs)}`)
+  assert(sporadicDirs.left > 10 && sporadicDirs.right === 0, `expected sporadic one-way: ${JSON.stringify(sporadicDirs)}`)
+  const quad = meteorActivity(new Date('2026-01-04T22:00:00+08:00'))
+  const quadDirs = collect(quad.rate, quad.shower)
+  assert(quadDirs.right > 10 && quadDirs.left === 0, `expected Quadrantids rightward and one-way: ${JSON.stringify(quadDirs)}`)
 })

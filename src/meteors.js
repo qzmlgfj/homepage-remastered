@@ -75,8 +75,9 @@ function spawnMeteor(sys, W, H, shower) {
       uy = .14
     }
   } else {
+    // 同一夜里所有流星朝同一侧飞：有流星雨就跟辐射点同向，否则固定朝左，免得两颗面对面撞上。
     const pitch = .10 + rnd() * .34
-    ux = Math.cos(pitch) * (rnd() < .5 ? 1 : -1)
+    ux = Math.cos(pitch) * (shower && shower.radiant[0] < .5 ? 1 : -1)
     uy = Math.sin(pitch)
   }
 
