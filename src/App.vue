@@ -8,6 +8,7 @@ import { SEASONS, initialSeason, seasonAt } from './seasons.js'
 import { LOCATION, skyAt, fmtTime, rgb } from './sky.js'
 import { deviceLocation, inferLocation } from './location.js'
 import { timeOnDate } from './clock.js'
+import { createFaviconUpdater } from './favicon.js'
 
 const activeLocation = ref({ ...LOCATION })
 const locationOpen = ref(false)
@@ -134,11 +135,13 @@ onMounted(() => {
   timer = setInterval(() => { now.value = new Date() }, 30_000)
   addEventListener('keydown', onKey)
 })
-onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); stopTimelapse(); removeEventListener('keydown', onKey); locationRequest++; locationController?.abort() })
+const favicon = createFaviconUpdater()
+onBeforeUnmount(() => { mobileQuery?.removeEventListener('change', updateMobile); clearInterval(timer); stopTimelapse(); removeEventListener('keydown', onKey); locationRequest++; locationController?.abort(); favicon.dispose() })
 
 watchEffect(() => {
   document.documentElement.dataset.theme = sky.value.dark ? 'dark' : 'light'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', rgb(sky.value.top))
+  favicon.update(sky.value)
 })
 
 const clockTime = computed(() => fmtTime(simTime.value, activeLocation.value.timezone))
