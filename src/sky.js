@@ -4,6 +4,7 @@ import { getPosition, getTimes } from 'suncalc'
 import { seasonAt } from './seasons.js'
 import { moonAt, moonlight } from './moon.js'
 import { meteorActivity } from './meteors.js'
+import { festivalAt } from './calendar.js'
 
 export const LOCATION = { name: 'Beijing', lat: 39.9, lng: 116.4, timezone: 'Asia/Shanghai' }
 
@@ -143,12 +144,14 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const { rate: baseMeteorRate, shower: meteorShower } = meteorActivity(date)
   // 流星只在夜里出现，月光越亮越少；日期判断留在纯函数里，画布直接读取。
   const meteorRate = baseMeteorRate * stars * (1 - .55 * moonLevel)
+  const festival = festivalAt(date, loc.timezone)
   return {
     alt, morning, top, mid, horizon, sunX, glow, glowColor,
     belt, beltColor, shadowColor, dark,
     stars,
     moon, moonlight: moonLevel,
     meteorRate, meteorShower,
+    festival,
     times,
   }
 }

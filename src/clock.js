@@ -21,3 +21,29 @@ export function timeOnDate(date, value, timezone) {
 export function minuteLabel(minutes) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 }
+
+// 解析 ?d=YYYY-MM-DD&t=HH:MM 预览参数（按北京时间）；非法字段各自忽略。
+export function initialTime(search, now = new Date()) {
+  const params = new URLSearchParams(search)
+  const dm = params.get('d')?.match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  let validDate = null
+  if (dm) {
+    const y = +dm[1], m = +dm[2], d = +dm[3]
+    const probe = new Date(0)
+    probe.setUTCFullYear(y, m - 1, d)
+    probe.setUTCHours(0, 0, 0, 0)
+    if (y >= 100 && probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d) {
+      validDate = [y, m, d]
+    }
+  }
+  const tm = params.get('t')?.match(/^(\d{1,2}):(\d{2})$/)
+  const validTime = tm && +tm[1] <= 23 && +tm[2] <= 59 ? [+tm[1], +tm[2]] : null
+  if (!validDate && !validTime) return null
+
+  const bj = new Date(+now + 8 * 3_600_000)
+  const [ty, tm2, td] = validDate ?? [bj.getUTCFullYear(), bj.getUTCMonth() + 1, bj.getUTCDate()]
+  const [th, tmi, ts, tms] = validTime
+    ? [validTime[0], validTime[1], 0, 0]
+    : [bj.getUTCHours(), bj.getUTCMinutes(), bj.getUTCSeconds(), bj.getUTCMilliseconds()]
+  return new Date(Date.UTC(ty, tm2 - 1, td, th - 8, tmi, ts, tms))
+}

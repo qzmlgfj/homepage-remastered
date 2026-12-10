@@ -7,7 +7,7 @@ import TimeRuler from './components/TimeRuler.vue'
 import { SEASONS, initialSeason, seasonAt } from './seasons.js'
 import { LOCATION, skyAt, fmtTime, rgb } from './sky.js'
 import { deviceLocation, inferLocation } from './location.js'
-import { timeOnDate } from './clock.js'
+import { initialTime, timeOnDate } from './clock.js'
 import { createFaviconUpdater } from './favicon.js'
 
 const activeLocation = ref({ ...LOCATION })
@@ -52,19 +52,8 @@ function resetLocation() {
   locationMessage.value = '已恢复北京，仅本次访问生效。'
 }
 
-// 支持 ?t=18:40 预览指定时刻（北京时间）
-function initialOffset() {
-  const m = new URLSearchParams(location.search).get('t')?.match(/^(\d{1,2}):(\d{2})$/)
-  if (!m || +m[1] > 23 || +m[2] > 59) return null
-  const now = new Date()
-  const target = new Date(now)
-  const localH = +m[1] - (8 + now.getTimezoneOffset() / 60)
-  target.setHours(localH, +m[2], 0, 0)
-  return target - now
-}
-
-const initialTimeOffset = initialOffset()
-const manualTime = ref(initialTimeOffset === null ? null : new Date(Date.now() + initialTimeOffset))
+// 支持 ?d=2027-02-06&t=21:00 预览指定日期与时刻（北京时间）
+const manualTime = ref(initialTime(location.search))
 const now = ref(new Date())
 const simTime = computed(() => manualTime.value ?? now.value)
 const manualSeason = ref(initialSeason(location.search))
