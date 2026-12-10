@@ -80,7 +80,7 @@ test('meteors stay deterministic, short-lived, upper-sky bounded, and have head-
     const frames = []
     for (let i = 0; i < ticks; i++) {
       tickMeteors(sys, { W, H, rate: act.rate, shower: act.shower, stars: 1 })
-      for (const m of sys.list) assert(m.life >= .4 && m.life <= 1, `unexpected life ${m.life}`)
+      for (const m of sys.list) assert(m.life > .3 && m.life <= 6, `unexpected life ${m.life}`)
       const px = meteorPixels(sys, 1)
       for (const [x, y, a] of px) {
         assert(x >= 0 && x < W, `x=${x} out of [0, ${W})`)

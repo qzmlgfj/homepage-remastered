@@ -58,48 +58,43 @@ function spawnMeteor(sys, W, H, shower) {
   const { rnd } = sys
   const maxY = Math.max(0, Math.floor(H * .48))
   if (W < 4 || maxY < 2) return null
-  const life = .42 + rnd() * .52
-  let dist = Math.max(6, Math.min(W, H) * (.14 + rnd() * .16))
-  let x, y, ux, uy
+  // 路程按屏宽定：横跨过半屏宽，角度压得很平，否则走不远就掉出上部天区。
+  const want = Math.max(24, W * (.6 + rnd() * .35))
+  let ux, uy
 
   if (shower && rnd() < shower.prob) {
     const rx = shower.radiant[0] * W
     const ry = shower.radiant[1] * H
-    // 出生点取在辐射点异侧，保证流星群沿同一辐射方向斜向划过。
-    x = shower.radiant[0] > .5 ? W * (.18 + rnd() * .56) : W * (.26 + rnd() * .56)
-    y = Math.min(maxY * .65, H * (.04 + rnd() * .24))
-    x = Math.max(0, Math.min(W - 1, x))
-    y = Math.max(0, Math.min(maxY, y))
-    const angle = Math.atan2(y - ry, x - rx) + (rnd() - .5) * .14
+    // 方向取“背离辐射点”，所以同场流星的划痕会朝画外同一点收拢。
+    const pref = shower.radiant[0] > .5 ? W * (.34 + rnd() * .3) : W * (.36 + rnd() * .3)
+    const angle = Math.atan2(maxY * .5 - ry, pref - rx) + (rnd() - .5) * .14
     ux = Math.cos(angle); uy = Math.sin(angle)
-    if (uy < .22) {
-      ux = (ux < 0 ? -1 : 1) * Math.sqrt(1 - .22 * .22)
-      uy = .22
+    // 太陡会提前撞到上部天区下沿，把仰角压到至少 8°。
+    if (uy < .14) {
+      ux = (ux < 0 ? -1 : 1) * Math.sqrt(1 - .14 * .14)
+      uy = .14
     }
-    let limit = dist
-    if (ux > 1e-4) limit = Math.min(limit, (W - 1 - x) / ux)
-    else if (ux < -1e-4) limit = Math.min(limit, -x / ux)
-    if (uy > 1e-4) limit = Math.min(limit, (maxY - y) / uy)
-    dist = Math.max(0, limit * .999)
-    if (dist < 2) return null
   } else {
-    const dir = rnd() < .5 ? 1 : -1
-    const pitch = .28 + rnd() * .72
-    ux = Math.cos(pitch) * dir
+    const pitch = .10 + rnd() * .34
+    ux = Math.cos(pitch) * (rnd() < .5 ? 1 : -1)
     uy = Math.sin(pitch)
-    const maxDist = Math.min((W - 1) / Math.max(1e-4, Math.abs(ux)), maxY / Math.max(1e-4, uy))
-    dist = Math.min(dist, maxDist) * .999
-    if (dist < 2) return null
-    const minX = Math.max(0, -ux * dist)
-    const maxX = Math.min(W - 1, W - 1 - ux * dist)
-    x = minX + rnd() * Math.max(0, maxX - minX)
-    y = rnd() * Math.max(0, maxY - uy * dist)
   }
 
-  const speed = dist / life
+  // 整条划痕必须落在画内：横向与纵向各自的上限取小，位置再从剩余空间里取。
+  const dist = Math.min(want, (W - 1) / Math.max(1e-4, Math.abs(ux)), maxY / Math.max(1e-4, uy)) * .999
+  if (dist < 12) return null
+  const minX = Math.max(0, -ux * dist)
+  const maxX = Math.min(W - 1, W - 1 - ux * dist)
+  const x = minX + rnd() * Math.max(0, maxX - minX)
+  const y = rnd() * Math.max(0, maxY - uy * dist)
+
+  // 速度压到 70–95 单位/秒（约 280–380 CSS px/秒），寿命由路程反推，长划痕才走得从容。
+  const speed = 70 + rnd() * 25
   return {
     x, y, ux, uy, vx: ux * speed, vy: uy * speed, speed,
-    age: 0, life, tail: 4 + Math.floor(rnd() * 4), bright: .78 + rnd() * .22,
+    age: 0, life: Math.min(6, dist / speed), dist,
+    tail: Math.round((10 + rnd() * 8) * Math.max(.5, Math.min(1, W / 360))),
+    bright: .78 + rnd() * .22,
   }
 }
 
@@ -128,7 +123,7 @@ export function meteorPixels(sys, strength = 1) {
   const out = []
   for (const m of sys.list) {
     const progress = m.age / m.life
-    const env = Math.min(1, progress / .15) * Math.min(1, (1 - progress) / .45)
+    const env = Math.min(1, progress / .15) * Math.min(1, (1 - progress) / .22)
     const headAlpha = Math.min(1, m.bright * env * strength)
     if (headAlpha <= .02) continue
     const hx = m.x + m.vx * m.age
