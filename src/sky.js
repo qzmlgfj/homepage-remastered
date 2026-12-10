@@ -128,14 +128,39 @@ export function skyAt(date, loc = LOCATION, season = seasonAt(date, loc)) {
   const baseGlowColor = mix(hex('#ffb489'), hex('#fff4de'), ramp(alt, -4, 10))
   const glowColor = seasonWash(mix(baseGlowColor, hex(tint.glow), tint.glowMix * twilight), tint, day, twilight, night)
 
+  // 维纳斯带与地影：民用暮光（太阳高度约 -4°～0°）时出现在背向太阳一侧的低空，两端平滑渐入渐出。
+  const belt = ramp(alt, -6, -4) * (1 - ramp(alt, 0, 2))
+  const beltTone = ramp(alt, -6, 0)
+  // 淡粉光带与深蓝灰地影：轻微混入季节暮色，保持克制，不改变 mid 与 dark 判断。
+  const beltColor = mix(mix(hex('#eb9db0'), hex('#f6b8c4'), beltTone), hex(tint.twilight[2]), .12)
+  const shadowColor = mix(mix(hex('#1e2a48'), hex('#36496e'), beltTone), hex(tint.twilight[0]), .12)
+
   const dark = lum(mid) < 0.22
   const moon = moonAt(date, loc)
   return {
-    alt, morning, top, mid, horizon, sunX, glow, glowColor, dark,
+    alt, morning, top, mid, horizon, sunX, glow, glowColor,
+    belt, beltColor, shadowColor, dark,
     stars: alt < -6 ? Math.min(1, (-6 - alt) / 8) : 0,
     moon, moonlight: moonlight(moon),
     times,
   }
+}
+
+// 返回像素 (u, t) 处维纳斯带与地影的混色权重；背向太阳一侧更浓，横向平滑过渡，无硬边。
+export function beltWeights(u, t, sky, out = [0, 0]) {
+  out[0] = 0; out[1] = 0
+  if (!sky.belt || t < .45) return out
+  const side = sky.morning ? u : 1 - u
+  const horiz = ramp(side, .15, 1)
+  if (horiz <= 0) return out
+  // 太阳越低于地平线，地影升得越高，维纳斯带随之略微上移；背向太阳处呈轻微拱形。
+  const dip = Math.max(0, Math.min(1, -sky.alt / 6))
+  const shadowTop = .91 - dip * .07 + (1 - side) * .04
+  const beltCenter = shadowTop - .10
+  const k = sky.belt * horiz
+  out[0] = k * Math.exp(-(((t - beltCenter) / .075) ** 2)) * .55
+  out[1] = k * ramp(t, shadowTop - .04, shadowTop + .06) * .62
+  return out
 }
 
 export const rgb = (c) => `rgb(${c.map((v) => Math.round(v)).join(',')})`

@@ -4,6 +4,7 @@ import { createSeasonalSky, drawSeasonalSky } from '../seasonalSky.js'
 import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
 import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
 import { MOON_GLOW, drawMoon, moonGlow } from '../moon.js'
+import { beltWeights } from '../sky.js'
 
 // 以 4px 为一个"像素"绘制天空，并用 Bayer 有序抖动做出像素渐变的颗粒感
 const props = defineProps({ sky: { type: Object, required: true }, season: String })
@@ -43,7 +44,7 @@ function draw() {
   }
   const img = ctx.createImageData(W, H)
   const d = img.data
-  const { top, mid, horizon, sunX, alt, glow, glowColor, stars: starA } = props.sky
+  const { top, mid, horizon, sunX, alt, glow, glowColor, belt = 0, beltColor, shadowColor, stars: starA } = props.sky
   const sx = sunX * W
   const sy = H * (1.05 - Math.min(Math.max(alt, 0), 60) / 60 * 0.75)
   const R = Math.max(W, H) * 0.6
@@ -51,6 +52,7 @@ function draw() {
   const { moon, moonlight = 0 } = props.sky
   const night = Math.max(0, Math.min(1, (4 - alt) / 14))
   const mg = moonGlow(W, H, moon, night)
+  const bw = [0, 0]
 
   for (let y = 0; y < H; y++) {
     const t = y / (H - 1)
@@ -64,6 +66,15 @@ function draw() {
         if (dist < 1) {
           const a = glow * (1 - dist) ** 2.2
           r += (glowColor[0] - r) * a; g += (glowColor[1] - g) * a; b += (glowColor[2] - b) * a
+        }
+      }
+      if (belt > 0 && beltColor && shadowColor && t >= .45) {
+        const [ba, sa] = beltWeights(W > 1 ? x / (W - 1) : .5, t, props.sky, bw)
+        if (ba > 0) {
+          r += (beltColor[0] - r) * ba; g += (beltColor[1] - g) * ba; b += (beltColor[2] - b) * ba
+        }
+        if (sa > 0) {
+          r += (shadowColor[0] - r) * sa; g += (shadowColor[1] - g) * sa; b += (shadowColor[2] - b) * sa
         }
       }
       if (mg) {
