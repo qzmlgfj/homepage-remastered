@@ -39,9 +39,10 @@ function draw() {
   // 星空只取决于画布尺寸、季节与节日枝头状态，不避让正文，滚动和布局变化都不会重排。
   const mobile = window.innerWidth <= 768
   const lanterns = Boolean(props.sky.festival?.lanterns)
-  const key = JSON.stringify([W, H, mobile, props.season, lanterns])
+  const lichun = Boolean(props.sky.festival?.lichun)
+  const key = JSON.stringify([W, H, mobile, props.season, lanterns, lichun])
   if (key !== sceneKey) {
-    branch = createBranch(W, H, props.season, { lanterns })
+    branch = createBranch(W, H, props.season, { lanterns, lichun })
     scene = createSeasonalSky(W, H, mobile)
     sceneKey = key
   }
@@ -54,7 +55,8 @@ function draw() {
   // 月光越亮，星星和银河越淡；满月高悬时银河几乎看不见。
   const { moon, moonlight = 0 } = props.sky
   const night = Math.max(0, Math.min(1, (4 - alt) / 14))
-  const mg = moonGlow(W, H, moon, night)
+  const mg = moonGlow(W, H, moon, night, Boolean(props.sky.festival?.midautumn))
+  const mgColor = mg?.color ?? MOON_GLOW
   const bw = [0, 0]
 
   for (let y = 0; y < H; y++) {
@@ -84,7 +86,7 @@ function draw() {
         const dist = Math.hypot(x - mg.x, y - mg.y) / mg.R
         if (dist < 1) {
           const a = mg.strength * (1 - dist) ** 2
-          r += (MOON_GLOW[0] - r) * a; g += (MOON_GLOW[1] - g) * a; b += (MOON_GLOW[2] - b) * a
+          r += (mgColor[0] - r) * a; g += (mgColor[1] - g) * a; b += (mgColor[2] - b) * a
         }
       }
       const th = BAYER[(y & 3) * 4 + (x & 3)] * Q

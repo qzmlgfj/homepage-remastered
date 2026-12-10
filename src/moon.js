@@ -38,13 +38,20 @@ function blend(d, i, color, a) {
   for (let c = 0; c < 3; c++) d[i + c] += (color[c] - d[i + c]) * a
 }
 
-// 月晕：返回圆心、半径与强度，由天空渐变在量化前混入，保持与太阳光晕相同的抖动颗粒。
+// 月晕：返回圆心、半径、强度与颜色，由天空渐变在量化前混入，保持与太阳光晕相同的抖动颗粒。
 export const MOON_GLOW = [196, 208, 236]
-export function moonGlow(W, H, moon, night) {
+export const MOON_GLOW_WARM = [248, 214, 152]
+export function moonGlow(W, H, moon, night, warm = false) {
   if (!moon || moon.alt < -1 || night <= 0) return null
   const { x, y, r } = moonPlacement(W, H, moon)
   const strength = .2 * moon.fraction * night * ramp(moon.alt, -1, 4)
-  return strength > 0 ? { x, y, R: r * 7, strength } : null
+  if (strength <= 0) return null
+  return {
+    x, y,
+    R: r * (warm ? 9.1 : 7),
+    strength: warm ? Math.min(.32, strength * 1.2) : strength,
+    color: warm ? MOON_GLOW_WARM : MOON_GLOW,
+  }
 }
 
 // night：0 为白天、1 为全黑夜。白天月亮更淡，未受照部分只在夜里透出一点地照。

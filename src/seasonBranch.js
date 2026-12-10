@@ -51,6 +51,8 @@ const LANTERN_LARGE = ['.s..', '.gg.', 'rrrr', 'dddd', 'rrrr', '.gg.', '.t..']
 const LANTERN_SMALL = ['.s.', '.g.', 'rrr', 'ddd', '.g.', '.t.']
 // [x, y, 大屏额外垂线长度]：分挂在主枝下、上细枝下、下细枝下，错落不挡星座。
 const LANTERNS = [[39, 39, 1], [58, 33, 0], [61, 59, 1]]
+// 立春到雨水期间在当前枝条额外冒出的小簇春花：[x, y, 大屏半径, 小屏半径]，避开灯笼与星座。
+const LICHUN_CLUSTERS = [[51, 33, 2.6, 1.9], [64, 48, 2.8, 2.0], [55, 52, 2.4, 1.8]]
 const LIGHTER = { 5: 2, 2: 3, 3: 4, 4: 4 }, DARKER = { 4: 3, 3: 2, 2: 5, 5: 5 }
 
 // 固定哈希，保证同样输入得到同样图形。
@@ -189,7 +191,7 @@ function decorate(season, scale, wood, put, has) {
   }
 }
 
-export function createBranch(W, H, season, { lanterns = false } = {}) {
+export function createBranch(W, H, season, { lanterns = false, lichun = false } = {}) {
   // 连续缩放，不在 768px 切换造型。
   const width = Math.min(84, Math.max(36, 48 + (W * 4 - 390) / 20))
   const scale = Math.min(width / 84, (W - 1) / 72, (H - 1) / 68)
@@ -203,8 +205,20 @@ export function createBranch(W, H, season, { lanterns = false } = {}) {
     if (inside(x, y) && !has(x, y)) decor.set(`${x},${y}`, { x, y, tone })
   }
   decorate(season in PALETTES ? season : 'spring', scale, wood, put, has)
+  if (lichun) addLichunBlossoms(scale, inside, has, decor)
   if (lanterns) hangLanterns(W, H, scale, inside, has, decor)
   return [...wood, ...decor.values()]
+}
+
+function addLichunBlossoms(scale, inside, has, decor) {
+  const large = scale >= .8
+  const springTile = TILES.spring[large ? 0 : 1]
+  const putSpring = (x, y, tone) => {
+    if (inside(x, y) && !has(x, y)) decor.set(`${x},${y}`, { x, y, tone, kind: 'spring' })
+  }
+  for (const [x, y, lr, sr] of LICHUN_CLUSTERS) {
+    cluster(putSpring, springTile, Math.round(x * scale), Math.round(y * scale), large ? lr : sr, 0, 17)
+  }
 }
 
 function hangLanterns(W, H, scale, inside, has, decor) {
@@ -298,12 +312,19 @@ export function drawBranch(data, W, pixels, season, sky) {
   }
   const colors = branchColors(season, sky)
   let lColors = null
+  let sColors = null
   for (const p of pixels) {
     const offset = (p.y * W + p.x) * 4
     // 所有宽度固定淡化，不因正文碰撞切换；仍保留昼夜调色。
     if (p.kind === 'lantern') {
       lColors ??= lanternColors(sky, daylight)
       const col = lColors[p.tone]
+      for (let c = 0; c < 3; c++) data[offset + c] += (col[c] - data[offset + c]) * .48
+      continue
+    }
+    if (p.kind === 'spring') {
+      sColors ??= season === 'spring' ? colors : branchColors('spring', sky)
+      const col = sColors[p.tone]
       for (let c = 0; c < 3; c++) data[offset + c] += (col[c] - data[offset + c]) * .48
       continue
     }
