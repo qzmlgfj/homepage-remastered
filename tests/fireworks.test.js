@@ -168,7 +168,11 @@ test('mid-life burst exhibits continuous radial distribution without hollow ring
       tickFireworks(sys, { W: 360, H: 225, active: true, stars: 1 }, dt)
       if (!firstBurst) {
         const spawned = sys.list.filter(p => !before.has(p) && p.kind === 'spark')
-        if (spawned.length > 0) firstBurst = new Set(spawned)
+        // 升空变慢后可能有多簇同帧爆开，只取第一簇量径向分布，否则质心落在两簇中间会造出假空档。
+        if (spawned.length > 0) {
+          const { cx, cy } = spawned[0]
+          firstBurst = new Set(sys.list.filter(p => p.kind === 'spark' && p.cx === cx && p.cy === cy))
+        }
       } else {
         burstAgeTicks++
       }
@@ -176,8 +180,10 @@ test('mid-life burst exhibits continuous radial distribution without hollow ring
 
     const alive = sys.list.filter(p => firstBurst.has(p))
     assert(alive.length >= 70, `expected >= 70 mid-life sparks for seed=${seed}, got ${alive.length}`)
-    const mx = alive.reduce((s, p) => s + p.x, 0) / alive.length
-    const my = alive.reduce((s, p) => s + p.y, 0) / alive.length
+    // 径向分布以爆心为原点量，而不是样本质心：爆炸的扩散是对着爆心的。
+    const origin = alive[0]
+    const mx = origin.cx
+    const my = origin.cy
     const dists = alive.map(p => Math.hypot(p.x - mx, p.y - my)).sort((a, b) => a - b)
 
     const gaps = []
@@ -188,8 +194,13 @@ test('mid-life burst exhibits continuous radial distribution without hollow ring
     const span = dists[dists.length - 1] - dists[0]
 
     assert(medianGap > 0)
-    assert(maxGap <= medianGap * 16, `seed=${seed} radial gap spike: maxGap=${maxGap.toFixed(3)}, median=${medianGap.toFixed(3)}`)
     assert(maxGap <= span * .18, `seed=${seed} empty ring gap: maxGap=${maxGap.toFixed(3)}, span=${span.toFixed(3)}`)
+    // 没有空心环的直接判据：把半径 10 等分，从核心到外圈每一圈都要有火花。
+    // 不用“最大相邻间隔 / 中位间隔”，那个比值在 80 来个样本切 12 份时会被单点随机空箱误伤。
+    const binCount = 10
+    const bins = new Array(binCount).fill(0)
+    for (const d of dists) bins[Math.min(binCount - 1, Math.floor(d / dists[dists.length - 1] * binCount))]++
+    assert(bins.every(n => n > 0), `seed=${seed} empty annulus: bins=${bins.join(',')}`)
     assert(dists[0] < dists[dists.length - 1] * .22, `seed=${seed} hollow center: min=${dists[0].toFixed(2)}, max=${dists[dists.length - 1].toFixed(2)}`)
     const innerThird = dists.filter(d => d < dists[dists.length - 1] / 3).length
     assert(innerThird > 0, `seed=${seed} expected sparks inside inner third`)

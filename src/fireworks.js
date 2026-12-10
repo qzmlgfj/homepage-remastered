@@ -49,7 +49,8 @@ function spawnShell(sys, W, H) {
 
   const sx = Math.max(1, Math.min(W - 2, tx + (rnd() - .5) * Math.min(6, W * .03)))
   const sy = Math.min(H - 2, Math.max(ty + H * .34, H * (.88 + rnd() * .06)))
-  const life = .55 + rnd() * .05
+  // 升空约 1.3–1.55 秒：远看的烟花要慢，太快就像贴脸炸。
+  const life = 1.30 + rnd() * .25
   return { kind: 'shell', sx, sy, tx, ty, x: sx, y: sy, age: 0, life }
 }
 
