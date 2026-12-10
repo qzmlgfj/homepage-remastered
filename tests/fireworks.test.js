@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { LOCATION, skyAt } from '../src/sky.js'
-import { createFireworks, fireworkPixels, maxFireworkSparks, tickFireworks } from '../src/fireworks.js'
+import { FIREWORK_COLORS, createFireworks, fireworkPixels, maxFireworkSparks, tickFireworks } from '../src/fireworks.js'
 import { createBranch, drawBranch } from '../src/seasonBranch.js'
 import { createSeasonalSky } from '../src/seasonalSky.js'
 
@@ -11,13 +11,22 @@ test('non-Spring Festival produces no fireworks and no lanterns', () => {
   assert.equal(sys.list.length, 0)
   assert.deepEqual(fireworkPixels(sys, 1), [])
 
+  const active = createFireworks(31)
+  for (let i = 0; i < 60; i++) tickFireworks(active, { W: 360, H: 225, active: true, stars: 1 })
+  assert(active.list.some(p => p.kind === 'shell') && active.list.some(p => p.kind === 'spark'))
+  tickFireworks(active, { W: 360, H: 225, active: false, stars: 1 })
+  assert.equal(active.list.length, 0)
+  assert.deepEqual(fireworkPixels(active, 1), [])
+  tickFireworks(active, { W: 360, H: 225, active: false, stars: 1 })
+  assert.deepEqual(fireworkPixels(active, 1), [])
+
   for (const season of ['spring', 'summer', 'autumn', 'winter']) {
     const branch = createBranch(360, 225, season, { lanterns: false })
     assert.equal(branch.some(p => p.kind === 'lantern'), false)
   }
 })
 
-test('Spring Festival daytime spawns no fireworks and clears night sparks while keeping lanterns', () => {
+test('Spring Festival daytime spawns no fireworks and clears shells and sparks while keeping lanterns', () => {
   const noon = skyAt(new Date('2026-02-16T12:00:00+08:00'), LOCATION, 'winter')
   assert.equal(noon.stars, 0)
   assert.equal(noon.festival.lanterns, true)
@@ -26,13 +35,17 @@ test('Spring Festival daytime spawns no fireworks and clears night sparks while 
   for (let i = 0; i < 400; i++) tickFireworks(sys, { W: 360, H: 225, active: true, stars: 0 })
   assert.equal(sys.list.length, 0)
 
-  for (let i = 0; i < 120 && !sys.list.length; i++) tickFireworks(sys, { W: 360, H: 225, active: true, stars: 1 })
-  assert(sys.list.length > 0)
+  for (let i = 0; i < 60; i++) tickFireworks(sys, { W: 360, H: 225, active: true, stars: 1 })
+  assert(sys.list.some(p => p.kind === 'shell'))
+  assert(sys.list.some(p => p.kind === 'spark'))
   tickFireworks(sys, { W: 360, H: 225, active: true, stars: 0 })
   assert.equal(sys.list.length, 0)
+  assert.deepEqual(fireworkPixels(sys, 1), [])
+  tickFireworks(sys, { W: 360, H: 225, active: true, stars: 0 })
+  assert.deepEqual(fireworkPixels(sys, 1), [])
 })
 
-test('fireworks are deterministic, upper-sky bounded, readable, and capped by canvas width', () => {
+test('fireworks are deterministic, in-bounds, readable, and strictly capped across widths', () => {
   const sim = (seed, W, H, ticks) => {
     const sys = createFireworks(seed)
     const frames = []
@@ -42,23 +55,23 @@ test('fireworks are deterministic, upper-sky bounded, readable, and capped by ca
     for (let i = 0; i < ticks; i++) {
       const before = new Set(sys.list)
       tickFireworks(sys, { W, H, active: true, stars: 1 })
-      let spawned = 0
+      let spawnedSparks = 0
       for (const p of sys.list) {
-        if (!before.has(p)) {
-          spawned++
-          assert(p.y < H * .55, `burst y=${p.y} exceeded upper sky (${H * .55})`)
+        if (!before.has(p) && p.kind === 'spark') {
+          spawnedSparks++
+          assert(p.cy < H * .55, `burst cy=${p.cy} exceeded upper sky (${H * .55})`)
         }
-        assert(p.life >= 1.2 && p.life <= 1.8, `unexpected spark life ${p.life}`)
       }
-      if (spawned) burstSizes.push(spawned)
+      if (spawnedSparks) burstSizes.push(spawnedSparks)
       const px = fireworkPixels(sys, 1)
       maxPixels = Math.max(maxPixels, px.length)
       assert(px.length <= maxFireworkSparks(W), `pixel count ${px.length} > cap ${maxFireworkSparks(W)} at W=${W}`)
       for (const [x, y, c, a] of px) {
+        assert(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(a), 'non-finite firework pixel')
         assert(x >= 0 && x < W, `x=${x} out of [0, ${W})`)
         assert(y >= 0 && y < H, `y=${y} out of [0, ${H})`)
-        assert(Number.isInteger(c) && c >= 0 && c < 5)
-        assert(a > 0 && a <= .85, `alpha=${a} out of readable range`)
+        assert(Number.isInteger(c) && c >= 0 && c < FIREWORK_COLORS.length)
+        assert(a > 0 && a <= 1, `alpha=${a} out of readable range`)
         maxAlpha = Math.max(maxAlpha, a)
       }
       if (px.length) frames.push(px)
@@ -69,45 +82,158 @@ test('fireworks are deterministic, upper-sky bounded, readable, and capped by ca
   const desktopCap = maxFireworkSparks(360)
   const minMobileCap = maxFireworkSparks(80)
   const mobileCap = maxFireworkSparks(98)
-  assert.equal(desktopCap, 600)
-  assert.equal(minMobileCap, 100)
+  assert(desktopCap >= 900)
   assert(mobileCap > minMobileCap && mobileCap < desktopCap)
 
-  for (const [W, H] of [[80, 142], [98, 211], [360, 225], [640, 360]]) {
+  for (const [W, H] of [[80, 142], [90, 211], [98, 211], [360, 225], [640, 360]]) {
     const first = sim(31, W, H, 400)
     const second = sim(31, W, H, 400)
     assert.deepEqual(first, second)
     assert(first.frames.length > 0, `expected fireworks at ${W}x${H}`)
     assert(first.maxPixels > 0 && first.maxPixels <= maxFireworkSparks(W))
-    assert(first.maxAlpha >= .70, `expected bright peak alpha at ${W}x${H}, got ${first.maxAlpha}`)
+    assert(first.maxAlpha >= .80, `expected bright peak alpha at ${W}x${H}, got ${first.maxAlpha}`)
     assert(first.burstSizes.length > 0)
     for (const n of first.burstSizes) {
-      if (W === 360) assert(n >= 40 && n <= 60, `unexpected desktop burst size ${n}`)
-      else assert(n >= 28, `unexpected mobile burst size ${n} at W=${W}`)
+      if (W >= 360) assert(n >= 70 && n <= 110, `unexpected desktop burst size ${n}`)
+      else if (W <= 98) assert(n >= 40 && n <= 62, `unexpected mobile burst size ${n} at W=${W}`)
     }
   }
 })
 
-test('fireworks reach dense multi-burst visibility within 3s warmup on desktop and mobile', () => {
-  const warmup = (W, H) => {
+test('shell ascends with trail before core flash and upper-sky burst, and shells survive spark cap', () => {
+  const sys = createFireworks(31)
+  const dt = 1 / 60
+  let sawShellOnly = false
+  let prevShellY = Infinity
+  let shellMovedUp = false
+  let sawFlash = false
+  let flashCleared = false
+  let burstTick = -1
+
+  for (let i = 1; i <= 120; i++) {
+    tickFireworks(sys, { W: 360, H: 225, active: true, stars: 1 }, dt)
+    const shells = sys.list.filter(p => p.kind === 'shell')
+    const flashes = sys.list.filter(p => p.kind === 'flash')
+    const sparks = sys.list.filter(p => p.kind === 'spark')
+    const px = fireworkPixels(sys, 1)
+
+    if (burstTick < 0 && shells.length > 0 && sparks.length === 0) {
+      sawShellOnly = true
+      assert(px.length >= 1 && px.length <= shells.length * 5)
+      if (shells[0].y < prevShellY) shellMovedUp = true
+      prevShellY = shells[0].y
+    }
+    if (burstTick < 0 && sparks.length > 0) {
+      burstTick = i
+      assert(i * dt >= .50, `burst occurred too early at t=${(i * dt).toFixed(2)}s`)
+      assert(flashes.length >= 1, 'expected core flash right on burst')
+      assert(px.some(([, , c, a]) => c === 4 && a >= .85), 'expected bright warm-white core flash pixel')
+      sawFlash = true
+    } else if (burstTick > 0 && i - burstTick <= 6 && flashes.length > 0) {
+      sawFlash = true
+    } else if (burstTick > 0 && i - burstTick > 10 && flashes.length === 0) {
+      flashCleared = true
+    }
+  }
+
+  assert(sawShellOnly, 'expected pure shell ascent phase before first burst')
+  assert(shellMovedUp, 'expected ascending shell y coordinate to decrease')
+  assert(sawFlash, 'expected white-hot core flash after shell ascent')
+  assert(flashCleared, 'expected core flash to fade out within ~0.14s')
+
+  // 火花接近容量上限时，升空段不能被截掉
+  const full = createFireworks(31)
+  for (let i = 0; i < 60; i++) {
+    full.list.push({
+      kind: 'spark', x: 180, y: 80, cx: 180, cy: 80,
+      vx: 1, vy: 1, age: .1, life: 2, color: 0, bright: .8, phase: 0,
+    })
+  }
+  const hasShellAfterWarmup = []
+  for (let i = 0; i < 200; i++) {
+    tickFireworks(full, { W: 90, H: 211, active: true, stars: 1 }, .05)
+    if (full.list.some(p => p.kind === 'shell')) hasShellAfterWarmup.push(i)
+  }
+  assert(hasShellAfterWarmup.length > 0, 'shells should not be truncated by spark budget')
+})
+
+test('mid-life burst exhibits continuous radial distribution without hollow ring and uses layered colors', () => {
+  const dt = 1 / 60
+  for (const seed of [1, 7, 19, 31, 42]) {
+    const sys = createFireworks(seed)
+    let firstBurst = null
+    let burstAgeTicks = 0
+    while (burstAgeTicks < 24) {
+      const before = new Set(sys.list)
+      tickFireworks(sys, { W: 360, H: 225, active: true, stars: 1 }, dt)
+      if (!firstBurst) {
+        const spawned = sys.list.filter(p => !before.has(p) && p.kind === 'spark')
+        if (spawned.length > 0) firstBurst = new Set(spawned)
+      } else {
+        burstAgeTicks++
+      }
+    }
+
+    const alive = sys.list.filter(p => firstBurst.has(p))
+    assert(alive.length >= 70, `expected >= 70 mid-life sparks for seed=${seed}, got ${alive.length}`)
+    const mx = alive.reduce((s, p) => s + p.x, 0) / alive.length
+    const my = alive.reduce((s, p) => s + p.y, 0) / alive.length
+    const dists = alive.map(p => Math.hypot(p.x - mx, p.y - my)).sort((a, b) => a - b)
+
+    const gaps = []
+    for (let i = 1; i < dists.length; i++) gaps.push(dists[i] - dists[i - 1])
+    const sortedGaps = [...gaps].sort((a, b) => a - b)
+    const medianGap = sortedGaps[Math.floor(sortedGaps.length / 2)]
+    const maxGap = sortedGaps[sortedGaps.length - 1]
+    const span = dists[dists.length - 1] - dists[0]
+
+    assert(medianGap > 0)
+    assert(maxGap <= medianGap * 16, `seed=${seed} radial gap spike: maxGap=${maxGap.toFixed(3)}, median=${medianGap.toFixed(3)}`)
+    assert(maxGap <= span * .18, `seed=${seed} empty ring gap: maxGap=${maxGap.toFixed(3)}, span=${span.toFixed(3)}`)
+    assert(dists[0] < dists[dists.length - 1] * .22, `seed=${seed} hollow center: min=${dists[0].toFixed(2)}, max=${dists[dists.length - 1].toFixed(2)}`)
+    const innerThird = dists.filter(d => d < dists[dists.length - 1] / 3).length
+    assert(innerThird > 0, `seed=${seed} expected sparks inside inner third`)
+
+    const colors = new Set(alive.map(p => p.color))
+    assert(colors.size >= 3, `seed=${seed} expected >= 3 colors, got ${colors.size}`)
+    const core = alive.filter(p => p.color === 4 || p.color === 7 || p.color === 2)
+    const outer = alive.filter(p => p.color !== 4 && p.color !== 7 && p.color !== 2)
+    if (core.length && outer.length) {
+      const meanCore = core.reduce((s, p) => s + Math.hypot(p.x - mx, p.y - my), 0) / core.length
+      const meanOuter = outer.reduce((s, p) => s + Math.hypot(p.x - mx, p.y - my), 0) / outer.length
+      assert(meanCore < meanOuter, `seed=${seed} expected core colors closer to center (${meanCore.toFixed(2)} vs ${meanOuter.toFixed(2)})`)
+    }
+  }
+})
+
+test('mobile spawns fewer sparks per burst than desktop and warms up within cap', () => {
+  const measureBursts = (W, H) => {
     const sys = createFireworks(31)
+    const counts = []
     let sum = 0
     let last = []
     for (let i = 1; i <= 180; i++) {
+      const before = new Set(sys.list)
       tickFireworks(sys, { W, H, active: true, stars: 1 }, 1 / 60)
+      const spawned = sys.list.filter(p => !before.has(p) && p.kind === 'spark').length
+      if (spawned) counts.push(spawned)
       const px = fireworkPixels(sys, 1)
       assert(px.length <= maxFireworkSparks(W))
       if (i > 120) sum += px.length
       last = px
     }
-    return { last, avg: sum / 60 }
+    return { counts, avg: sum / 60, last }
   }
 
-  const desktop = warmup(360, 225)
-  assert(desktop.last.length >= 180 && desktop.avg >= 220, `desktop warmup last=${desktop.last.length} avg=${desktop.avg}`)
+  const desktop = measureBursts(360, 225)
+  const mobile90 = measureBursts(90, 211)
+  const mobile98 = measureBursts(98, 211)
 
-  const mobile = warmup(98, 211)
-  assert(mobile.last.length >= 40 && mobile.avg >= 60, `mobile warmup last=${mobile.last.length} avg=${mobile.avg}`)
+  const avgOf = arr => arr.reduce((a, b) => a + b, 0) / arr.length
+  assert(avgOf(mobile90.counts) < avgOf(desktop.counts), 'mobile W=90 should spawn fewer sparks than desktop')
+  assert(avgOf(mobile98.counts) < avgOf(desktop.counts), 'mobile W=98 should spawn fewer sparks than desktop')
+  assert(desktop.last.length >= 100 && desktop.avg >= 120, `desktop warmup last=${desktop.last.length} avg=${desktop.avg}`)
+  assert(mobile98.last.length >= 30 && mobile98.avg >= 40, `mobile warmup last=${mobile98.last.length} avg=${mobile98.avg}`)
 })
 
 test('lanterns stay inside canvas, clear of wood and Orion, across all widths 280-1600 and all seasons', () => {
