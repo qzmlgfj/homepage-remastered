@@ -37,15 +37,20 @@ test('fireworks are deterministic, upper-sky bounded, readable, and capped by ca
     const sys = createFireworks(seed)
     const frames = []
     let maxPixels = 0
+    let maxAlpha = 0
+    const burstSizes = []
     for (let i = 0; i < ticks; i++) {
       const before = new Set(sys.list)
       tickFireworks(sys, { W, H, active: true, stars: 1 })
+      let spawned = 0
       for (const p of sys.list) {
         if (!before.has(p)) {
+          spawned++
           assert(p.y < H * .55, `burst y=${p.y} exceeded upper sky (${H * .55})`)
         }
         assert(p.life >= 1.2 && p.life <= 1.8, `unexpected spark life ${p.life}`)
       }
+      if (spawned) burstSizes.push(spawned)
       const px = fireworkPixels(sys, 1)
       maxPixels = Math.max(maxPixels, px.length)
       assert(px.length <= maxFireworkSparks(W), `pixel count ${px.length} > cap ${maxFireworkSparks(W)} at W=${W}`)
@@ -53,17 +58,20 @@ test('fireworks are deterministic, upper-sky bounded, readable, and capped by ca
         assert(x >= 0 && x < W, `x=${x} out of [0, ${W})`)
         assert(y >= 0 && y < H, `y=${y} out of [0, ${H})`)
         assert(Number.isInteger(c) && c >= 0 && c < 5)
-        assert(a > 0 && a <= .65, `alpha=${a} out of readable range`)
+        assert(a > 0 && a <= .85, `alpha=${a} out of readable range`)
+        maxAlpha = Math.max(maxAlpha, a)
       }
       if (px.length) frames.push(px)
     }
-    return { list: sys.list, frames, maxPixels }
+    return { list: sys.list, frames, maxPixels, maxAlpha, burstSizes }
   }
 
   const desktopCap = maxFireworkSparks(360)
+  const minMobileCap = maxFireworkSparks(80)
   const mobileCap = maxFireworkSparks(98)
-  assert.equal(desktopCap, 240)
-  assert(mobileCap < desktopCap && mobileCap > 0)
+  assert.equal(desktopCap, 600)
+  assert.equal(minMobileCap, 100)
+  assert(mobileCap > minMobileCap && mobileCap < desktopCap)
 
   for (const [W, H] of [[80, 142], [98, 211], [360, 225], [640, 360]]) {
     const first = sim(31, W, H, 400)
@@ -71,7 +79,35 @@ test('fireworks are deterministic, upper-sky bounded, readable, and capped by ca
     assert.deepEqual(first, second)
     assert(first.frames.length > 0, `expected fireworks at ${W}x${H}`)
     assert(first.maxPixels > 0 && first.maxPixels <= maxFireworkSparks(W))
+    assert(first.maxAlpha >= .70, `expected bright peak alpha at ${W}x${H}, got ${first.maxAlpha}`)
+    assert(first.burstSizes.length > 0)
+    for (const n of first.burstSizes) {
+      if (W === 360) assert(n >= 40 && n <= 60, `unexpected desktop burst size ${n}`)
+      else assert(n >= 28, `unexpected mobile burst size ${n} at W=${W}`)
+    }
   }
+})
+
+test('fireworks reach dense multi-burst visibility within 3s warmup on desktop and mobile', () => {
+  const warmup = (W, H) => {
+    const sys = createFireworks(31)
+    let sum = 0
+    let last = []
+    for (let i = 1; i <= 180; i++) {
+      tickFireworks(sys, { W, H, active: true, stars: 1 }, 1 / 60)
+      const px = fireworkPixels(sys, 1)
+      assert(px.length <= maxFireworkSparks(W))
+      if (i > 120) sum += px.length
+      last = px
+    }
+    return { last, avg: sum / 60 }
+  }
+
+  const desktop = warmup(360, 225)
+  assert(desktop.last.length >= 180 && desktop.avg >= 220, `desktop warmup last=${desktop.last.length} avg=${desktop.avg}`)
+
+  const mobile = warmup(98, 211)
+  assert(mobile.last.length >= 40 && mobile.avg >= 60, `mobile warmup last=${mobile.last.length} avg=${mobile.avg}`)
 })
 
 test('lanterns stay inside canvas, clear of wood and Orion, across all widths 280-1600 and all seasons', () => {

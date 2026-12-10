@@ -61,6 +61,46 @@ test('Lichun blossoms reuse spring pink palette even on a winter branch', () => 
   }))
 })
 
+test('Lichun omits winter snow pixels so blossom clusters stay clear, while non-Lichun winter keeps snow', () => {
+  const snowOf = branch => branch.filter(p => !p.kind && p.tone >= 2 && p.tone <= 5)
+  const wintersweetOf = (branch, excludeKeys) => branch
+    .filter(p => !p.kind && p.tone >= 6 && !excludeKeys?.has(`${p.x},${p.y}`))
+    .map(p => `${p.x},${p.y},${p.tone}`)
+    .sort()
+
+  for (const [W, H] of [[360, 225], [98, 211]]) {
+    const plain = createBranch(W, H, 'winter', { lichun: false })
+    const lichun = createBranch(W, H, 'winter', { lichun: true })
+    const blossomKeys = new Set(lichun.filter(p => p.kind === 'spring').map(p => `${p.x},${p.y}`))
+
+    assert(snowOf(plain).length > 0, `expected winter snow on non-Lichun branch at ${W}x${H}`)
+    assert.equal(plain.some(p => p.kind === 'spring'), false)
+
+    assert.equal(snowOf(lichun).length, 0, `expected zero snow pixels on Lichun branch at ${W}x${H}`)
+    assert(lichun.filter(p => p.kind === 'spring').length >= 6)
+    assert(wintersweetOf(lichun).length > 0)
+    assert.deepEqual(wintersweetOf(lichun, blossomKeys), wintersweetOf(plain, blossomKeys))
+  }
+
+  const W = 360, H = 225
+  const skyDay = { alt: 30, top: [200, 220, 240], horizon: [248, 244, 236] }
+  const plain = createBranch(W, H, 'winter', { lichun: false })
+  const lichun = createBranch(W, H, 'winter', { lichun: true })
+  const dPlain = new Uint8ClampedArray(W * H * 4).fill(210)
+  const dLichun = new Uint8ClampedArray(W * H * 4).fill(210)
+  drawBranch(dPlain, W, plain, 'winter', skyDay)
+  drawBranch(dLichun, W, lichun, 'winter', skyDay)
+
+  const blossomKeys = new Set(lichun.filter(p => p.kind === 'spring').map(p => `${p.x},${p.y}`))
+  const exposedSnow = snowOf(plain).filter(p => !blossomKeys.has(`${p.x},${p.y}`))
+  assert(exposedSnow.length > 0)
+  for (const p of exposedSnow) {
+    const off = (p.y * W + p.x) * 4
+    assert.notEqual(dPlain[off], 210)
+    assert.equal(dLichun[off], 210)
+  }
+})
+
 test('Mid-Autumn moon glow turns warm gold with ~1.3x radius while ordinary nights remain pixel-identical', () => {
   const W = 360, H = 225
   const moon = { alt: 37, az: 137, fraction: .98 }

@@ -147,7 +147,7 @@ function canopy(put, at, large, tile, { tip, keep, holes, salt, ...sizes }) {
   for (const [cx, cy, r] of clusters) cluster(put, tile, cx, cy, r, holes, salt)
 }
 
-function decorate(season, scale, wood, put, has) {
+function decorate(season, scale, wood, put, has, lichun = false) {
   const large = scale >= .8
   const at = ([x, y]) => [Math.round(x * scale), Math.round(y * scale)]
   const tile = TILES[season][large ? 0 : 1]
@@ -159,19 +159,22 @@ function decorate(season, scale, wood, put, has) {
   }
 
   if (season === 'winter') {
-    // 积雪层：沿枝干上沿铺雪纹贴图，粗枝段两层、细枝一层，顶面受光、贴枝一侧带冷影，留出断口。
-    for (const p of wood) {
-      if (has(p.x, p.y - 1) || Math.floor(p.x / scale) % 19 >= 15) continue
-      const depth = large ? (p.y / scale < 45 ? 3 : 2) : (p.y / scale < 33 ? 2 : 1)
-      for (let k = 1; k <= depth; k++) {
-        let tone = +texel(tile, p.x, p.y - k)
-        if (k === depth) tone = LIGHTER[tone]
-        else tone = DARKER[tone]
-        put(p.x, p.y - k, tone)
+    if (!lichun) {
+      // 立春期间不画冬季积雪（含枝干雪层与枝梢雪团），避免遮挡粉花。
+      // 积雪层：沿枝干上沿铺雪纹贴图，粗枝段两层、细枝一层，顶面受光、贴枝一侧带冷影，留出断口。
+      for (const p of wood) {
+        if (has(p.x, p.y - 1) || Math.floor(p.x / scale) % 19 >= 15) continue
+        const depth = large ? (p.y / scale < 45 ? 3 : 2) : (p.y / scale < 33 ? 2 : 1)
+        for (let k = 1; k <= depth; k++) {
+          let tone = +texel(tile, p.x, p.y - k)
+          if (k === depth) tone = LIGHTER[tone]
+          else tone = DARKER[tone]
+          put(p.x, p.y - k, tone)
+        }
       }
+      // 枝梢与分杈处压着小雪团，同样使用雪纹。
+      for (const [x, y] of WINTER.caps.map(at)) cluster(put, tile, x, y - (large ? 2 : 1), large ? 2.4 : 1.6)
     }
-    // 枝梢与分杈处压着小雪团，同样使用雪纹。
-    for (const [x, y] of WINTER.caps.map(at)) cluster(put, tile, x, y - (large ? 2 : 1), large ? 2.4 : 1.6)
     for (const point of WINTER.flowers) stamp(large ? WINTERSWEET : WINTERSWEET_SMALL, at(point))
     for (const point of WINTER.buds) { const [x, y] = at(point); put(x, y, 6) }
     return
@@ -204,7 +207,7 @@ export function createBranch(W, H, season, { lanterns = false, lichun = false } 
   const put = (x, y, tone) => {
     if (inside(x, y) && !has(x, y)) decor.set(`${x},${y}`, { x, y, tone })
   }
-  decorate(season in PALETTES ? season : 'spring', scale, wood, put, has)
+  decorate(season in PALETTES ? season : 'spring', scale, wood, put, has, lichun)
   if (lichun) addLichunBlossoms(scale, inside, has, decor)
   if (lanterns) hangLanterns(W, H, scale, inside, has, decor)
   return [...wood, ...decor.values()]

@@ -18,14 +18,17 @@ const PALETTES = [
 ]
 
 export function maxFireworkSparks(W) {
-  return Math.max(48, Math.min(240, Math.round(240 * W / 360)))
+  return Math.max(100, Math.min(600, Math.round(100 + Math.max(0, W - 80) * 500 / 280)))
 }
+
+const burstWidthScale = (W) => Math.max(.65, Math.min(1.1, W / 360))
+const minBurstSparks = (W) => Math.max(28, Math.round(40 * burstWidthScale(W)))
 
 export function createFireworks(seed = 1) {
   let s = seed >>> 0 || 1
   const rnd = () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9e3779b9 >>> 0) / 4294967296)
-  const nextWait = () => -Math.log(Math.max(1e-7, rnd()))
-  return { list: [], rnd, nextWait, carry: 0, next: .15 + rnd() * .35, W: 360, H: 225 }
+  const nextWait = () => .35 + rnd() * .30
+  return { list: [], rnd, nextWait, carry: 0, next: .10 + rnd() * .18, W: 360, H: 225 }
 }
 
 function spawnBurst(sys, W, H, budget) {
@@ -34,13 +37,13 @@ function spawnBurst(sys, W, H, budget) {
   const mx = Math.min(W * .16, Math.max(6, W * .08))
   const cx = mx + rnd() * Math.max(1, W - mx * 2)
   const minY = Math.max(4, H * .08)
-  const maxY = Math.max(minY + 1, H * .50)
+  const maxY = Math.max(minY + 1, H * .46)
   const cy = minY + rnd() * (maxY - minY)
 
   const [main, accent] = PALETTES[Math.floor(rnd() * PALETTES.length)]
-  const desired = Math.round((12 + rnd() * 8) * Math.max(.65, Math.min(1.15, W / 360)))
+  const desired = Math.max(28, Math.round((40 + rnd() * 20) * burstWidthScale(W)))
   const count = Math.min(desired, budget)
-  const baseSpeed = (14 + rnd() * 9) * Math.max(.65, Math.min(1.1, Math.min(W, H) / 225))
+  const baseSpeed = (30 + rnd() * 16) * Math.max(.55, Math.min(1.1, Math.min(W, H) / 225))
 
   const sparks = []
   const outerN = Math.max(1, Math.round(count * .7))
@@ -50,18 +53,18 @@ function spawnBurst(sys, W, H, budget) {
     vx: Math.cos(angle) * speed,
     vy: Math.sin(angle) * speed,
     age: 0,
-    life: 1.2 + rnd() * .6,
+    life: 1.45 + rnd() * .35,
     color,
-    bright: .50 + rnd() * .12,
+    bright: .72 + rnd() * .13,
     phase: rnd() * 6.3,
   })
 
   for (let i = 0; i < outerN; i++) {
-    const angle = (i / outerN) * Math.PI * 2 + (rnd() - .5) * .26
-    sparks.push(makeSpark(angle, baseSpeed * (.82 + rnd() * .32), rnd() < .75 ? main : accent))
+    const angle = (i / outerN) * Math.PI * 2 + (rnd() - .5) * .22
+    sparks.push(makeSpark(angle, baseSpeed * (.82 + rnd() * .30), rnd() < .75 ? main : accent))
   }
   for (let i = 0; i < innerN; i++) {
-    const angle = ((i + .5) / Math.max(1, innerN)) * Math.PI * 2 + (rnd() - .5) * .35
+    const angle = ((i + .5) / Math.max(1, innerN)) * Math.PI * 2 + (rnd() - .5) * .32
     sparks.push(makeSpark(angle, baseSpeed * (.42 + rnd() * .25), accent))
   }
   return sparks
@@ -79,16 +82,18 @@ export function tickFireworks(sys, { W, H, active = false, stars = 0 }, dt = .05
 
   // 每颗火花最多输出主点 + 1 格短尾迹，按一半预留上限保证同屏像素严格不超 maxFireworkSparks。
   const sparkCap = Math.floor(maxFireworkSparks(W) / 2)
-  const rate = 1.45 * Math.max(.55, Math.min(1.25, W / 360))
+  const minBurst = Math.max(6, Math.min(minBurstSparks(W), sparkCap))
+  const rate = 1.15 * Math.max(.50, Math.min(1.15, W / 360))
   sys.carry += rate * dt
   while (sys.carry >= sys.next) {
+    const room = sparkCap - sys.list.length
+    if (room < minBurst) { sys.carry = sys.next; break }
     sys.carry -= sys.next
     sys.next = sys.nextWait()
-    const room = sparkCap - sys.list.length
-    if (room >= 6) sys.list.push(...spawnBurst(sys, W, H, room))
+    sys.list.push(...spawnBurst(sys, W, H, room))
   }
 
-  const drag = Math.exp(-1.7 * dt)
+  const drag = Math.exp(-1.45 * dt)
   for (const p of sys.list) {
     p.age += dt
     p.vx *= drag
@@ -109,15 +114,15 @@ export function fireworkPixels(sys, strength = 1) {
   for (const p of sys.list) {
     const progress = p.age / p.life
     const fadeIn = Math.min(1, p.age / .08)
-    const fadeOut = Math.max(0, 1 - Math.max(0, (progress - .25) / .75)) ** 1.4
+    const fadeOut = Math.max(0, 1 - Math.max(0, (progress - .28) / .72)) ** 1.25
     const twinkle = progress > .55 ? (.72 + .28 * Math.sin(p.age * 24 + p.phase)) : 1
-    const alpha = Math.min(.62, p.bright * fadeIn * fadeOut * twinkle * strength)
+    const alpha = Math.min(.85, p.bright * fadeIn * fadeOut * twinkle * strength)
     if (alpha <= .02) continue
     out.push([p.x, p.y, p.color, alpha])
     if (Math.hypot(p.vx, p.vy) > 3.5) {
-      const tx = p.x - p.vx * .055
-      const ty = p.y - p.vy * .055
-      const ta = alpha * .42
+      const tx = p.x - p.vx * .045
+      const ty = p.y - p.vy * .045
+      const ta = alpha * .46
       if (tx >= 0 && tx < W && ty >= 0 && ty < H && ta > .02) {
         out.push([tx, ty, p.color, ta])
       }
