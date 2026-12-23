@@ -218,23 +218,80 @@ test('moon phase controls how much of the disk is lit, and the lit side follows 
   assert(quarter.dx > 1 && Math.abs(quarter.dy) < .5)
   assert(litPixels({ ...base, fraction: .5, bright: Math.PI / 2 }).dx < -1)
 })
-test('a real waxing crescent at dusk faces the set sun and is drawn only above the horizon', () => {
-  // 2026-12-13 18:00 北京：太阳刚落在西南偏西，娥眉月在西南，亮边应朝右下。
-  const moon = moonAt(new Date('2026-12-13T18:00:00+08:00'), BEIJING)
-  assert(moon.alt > 10 && moon.fraction > .1 && moon.fraction < .25)
+test('waxing crescent shows right-lit phase at night, hides by day, and new moon keeps earthshine disk', () => {
+  // 2026-12-13 20:00 北京：上半月娥眉月，亮面朝右；日出日落之外的白天不绘制。
+  const moon = moonAt(new Date('2026-12-13T20:00:00+08:00'), BEIJING)
+  assert(moon.alt > 20 && moon.fraction > .1 && moon.fraction < .25)
   const lit = litPixels(moon)
-  assert(lit.n > 0 && lit.dx > 0 && lit.dy > 0)
-  // 月亮在地平线以下时不绘制，也不产生月光。
+  assert(lit.n > 0 && lit.dx > 0)
+  // 白天月亮在地平线以下，不绘制也不产生月光。
+  const dayMoon = moonAt(new Date('2026-12-13T12:00:00+08:00'), BEIJING)
+  assert.equal(dayMoon.progress, null)
+  assert(dayMoon.alt < -1)
+  const dDay = frame(200, 160)
+  drawMoon(dDay, 200, 160, dayMoon, 1)
+  assert.deepEqual(dDay, frame(200, 160))
+  assert.equal(moonlight(dayMoon), 0)
+  // 显式置入地平线以下也不绘制。
   const below = { ...moon, alt: -20 }
   const d = frame(200, 160)
   drawMoon(d, 200, 160, below, 1)
   assert.deepEqual(d, frame(200, 160))
   assert.equal(moonlight(below), 0)
   assert(moonlight({ ...moon, alt: 50, fraction: 1 }) > .99)
+  // 朔月夜里无亮面像素，但保留淡淡的地照暗盘。
+  const newMoon = moonAt(new Date('2026-11-10T00:00:00+08:00'), BEIJING)
+  assert(newMoon.fraction < .02 && newMoon.alt > 50)
+  const dNew = frame(200, 160)
+  drawMoon(dNew, 200, 160, newMoon, 1)
+  let earthshinePx = 0
+  for (let i = 0; i < dNew.length; i += 4) if (dNew[i] > 0 && dNew[i] < 150) earthshinePx++
+  assert.equal(litPixels(newMoon).n, 0)
+  assert(earthshinePx > 30, `expected earthshine disk on new moon night, got ${earthshinePx}px`)
 })
-test('moon stays inside the canvas horizontally at any azimuth', () => {
+test('moon stays inside the canvas horizontally at any progress or fallback azimuth', () => {
+  for (let p = 0; p <= 1; p += .05) {
+    const { x, r } = moonPlacement(98, 211, { alt: 30, progress: p })
+    assert(x - r >= 0 && x + r < 98, `progress ${p}`)
+  }
   for (let az = 0; az < 360; az += 15) {
     const { x, r } = moonPlacement(98, 211, { alt: 30, az })
     assert(x - r >= 0 && x + r < 98, `azimuth ${az}`)
   }
+})
+test('moon follows a fixed sunset-to-sunrise arch seamlessly across midnight and locations', () => {
+  const W = 360, H = 225
+  const locations = [
+    ['Beijing', BEIJING, '2026-12-23T16:30:00+08:00'],
+    ['NewYork', { lat: 40.7, lng: -74.0 }, '2026-12-23T16:00:00-05:00'],
+    ['Sydney', { lat: -33.9, lng: 151.2 }, '2026-12-23T19:30:00+11:00'],
+  ]
+  for (const [name, loc, iso] of locations) {
+    const start = new Date(iso).getTime()
+    const visible = []
+    for (let m = 0; m <= 16 * 60; m += 20) {
+      const moon = moonAt(new Date(start + m * 60e3), loc)
+      if (moon.progress !== null && moon.alt > 0) visible.push({ moon, ...moonPlacement(W, H, moon) })
+    }
+    assert(visible.length >= 20, `${name} too few visible points: ${visible.length}`)
+    for (let i = 1; i < visible.length; i++) {
+      const dx = visible[i].x - visible[i - 1].x
+      assert(dx > 0 && dx < W * .1, `${name} non-smooth dx=${dx} at step ${i}`)
+      assert(visible[i].x - visible[i].r >= 0 && visible[i].x + visible[i].r < W)
+    }
+    // 起点在左侧偏低、中天拱到顶部约 20%、终点落到右侧偏低。
+    const first = visible[0], last = visible.at(-1)
+    const peak = visible.reduce((a, b) => (a.y < b.y ? a : b))
+    assert(first.x < W * .2 && last.x > W * .8, `${name} span [${first.x}, ${last.x}]`)
+    assert(peak.x > W * .45 && peak.x < W * .55, `${name} peak x=${peak.x}`)
+    assert(peak.y >= H * .18 && peak.y <= H * .24, `${name} peak y=${peak.y}`)
+    assert(first.y > H * .8 && last.y > H * .8, `${name} horizon endpoints y=(${first.y}, ${last.y})`)
+  }
+  // 极夜 / 极昼兜底不出现 NaN，极昼白天隐藏、极夜可见。
+  const tromso = { lat: 69.6, lng: 18.9 }
+  const polarNight = moonAt(new Date('2026-12-23T00:00:00+01:00'), tromso)
+  const polarDay = moonAt(new Date('2026-06-21T12:00:00+02:00'), tromso)
+  assert(Number.isFinite(polarNight.alt) && polarNight.progress !== null)
+  assert.equal(polarDay.progress, null)
+  assert(polarDay.alt < -1)
 })

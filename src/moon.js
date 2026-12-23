@@ -1,32 +1,70 @@
-// 真实月亮：位置、月相与亮边朝向来自 suncalc，按 4px 网格画成像素圆盘。
-import { getMoonIllumination, getMoonPosition } from 'suncalc'
+// 真实月相 + 日落到日出的固定拱形轨迹，按 4px 网格画成像素圆盘。
+import { getMoonIllumination, getPosition, getTimes } from 'suncalc'
 
+const DAY_MS = 86_400_000
+const MOON_PEAK_ALT = 64
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
 const smooth = (t) => t * t * (3 - 2 * t)
 const ramp = (value, start, end) => smooth(clamp((value - start) / (end - start)))
 
-// alt/az 为度；fraction 为受照比例；bright 为亮边相对天顶的角度（弧度，向东即屏幕左侧为正）。
+// 计算当前时刻在「日落 → 次日日出」夜间的归一化进度 [0, 1]；白天返回 null。
+function nightProgress(date, loc) {
+  const t = +date
+  const rises = [], sets = []
+  for (const offset of [-DAY_MS, 0, DAY_MS]) {
+    const times = getTimes(new Date(t + offset), loc.lat, loc.lng)
+    const rise = times.sunrise ? +times.sunrise : NaN
+    const set = times.sunset ? +times.sunset : NaN
+    if (Number.isFinite(rise)) rises.push(rise)
+    if (Number.isFinite(set)) sets.push(set)
+  }
+  let lastSet = -Infinity, lastRise = -Infinity, nextRise = Infinity
+  for (const s of sets) if (s <= t && s > lastSet) lastSet = s
+  for (const r of rises) {
+    if (r <= t && r > lastRise) lastRise = r
+    if (r > t && r < nextRise) nextRise = r
+  }
+  // 最近一次日出晚于最近一次日落，说明此刻处于白天。
+  if (lastRise > lastSet) return null
+  if (Number.isFinite(lastSet) && Number.isFinite(nextRise) && nextRise > lastSet) {
+    return (t - lastSet) / (nextRise - lastSet)
+  }
+  // 极昼 / 极夜兜底：太阳在地平线以上视为白天，极夜按太阳下中天（nadir）走 24 小时周期。
+  if (getPosition(date, loc.lat, loc.lng).altitude >= 0) return null
+  const nadir = +getTimes(date, loc.lat, loc.lng).nadir
+  if (!Number.isFinite(nadir)) return .5
+  return ((((t - nadir) / DAY_MS + .5) % 1) + 1) % 1
+}
+
+// progress 为夜间进度 0–1（白天为 null）；alt 为等效高度角（-1° 到 64°）；
+// fraction/phase 来自真实天文月相；bright 为亮边方向（弧度，向东即屏幕左侧为正）。
 export function moonAt(date, loc) {
-  const pos = getMoonPosition(date, loc.lat, loc.lng)
   const ill = getMoonIllumination(date)
+  const progress = nightProgress(date, loc)
+  const alt = progress === null ? -15 : -1 + (MOON_PEAK_ALT + 1) * Math.sin(Math.PI * progress)
+  // 上半月亮面朝右、下半月亮面朝左，略带微倾角让弯月更自然，与 favicon 一致。
+  const bright = (ill.phase < .5 ? -1 : 1) * (Math.PI / 2 + .22)
   return {
-    alt: pos.altitude,
-    az: pos.azimuth,
+    progress,
+    alt,
     fraction: ill.fraction,
     phase: ill.phase,
-    bright: (ill.angle - pos.parallacticAngle) * Math.PI / 180,
+    bright,
   }
 }
 
 // 月光强度 0–1：满月高悬时最强，用来压暗星星和银河。
 export const moonlight = (moon) => moon ? moon.fraction * ramp(moon.alt, -1, 8) : 0
 
-// 面朝南：东在左、西在右，与太阳日出在左、日落在右一致；高度映射与太阳光晕相同。
-// 偏北的方位贴在左右边缘。
+// 日落从左侧升起、午夜拱至顶部 20%、日出在右侧落下；仅传 { alt, az } 时也保持在画布内。
 export function moonPlacement(W, H, moon) {
   const r = Math.round(clamp(Math.min(W, H) / 45, 4, 6))
-  const x = Math.round(clamp((moon.az - 90) / 180, .06, .94) * W)
-  const y = Math.round(H * (1.05 - Math.min(Math.max(moon.alt, 0), 60) / 60 * .75))
+  const p = Number.isFinite(moon.progress)
+    ? clamp(moon.progress)
+    : clamp(((moon.az ?? 180) - 90) / 180)
+  const x = Math.round((.08 + .84 * p) * W)
+  const lift = clamp((moon.alt + 1) / (MOON_PEAK_ALT + 1), 0, 1)
+  const y = Math.round(H * (1.05 - lift * .85))
   return { x, y, r }
 }
 
