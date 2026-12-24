@@ -46,6 +46,52 @@ const WINTER = {
 }
 // 立春到雨水期间在当前枝条额外冒出的小簇春花：[x, y, 大屏半径, 小屏半径]，避开星座。
 const LICHUN_CLUSTERS = [[51, 33, 2.6, 1.9], [64, 48, 2.8, 2.0], [55, 52, 2.4, 1.8]]
+// 沿三段 TWIGS 悬挂的小灯：[x, y, 灯色]。烛金、象牙白、琥珀与浆果红。
+const BULBS = [
+  [38, 38, 0], [50, 45, 3], [56, 45, 1], [65, 50, 0],
+  [44, 37, 1], [50, 33, 0], [57, 34, 2],
+  [52, 53, 2], [57, 58, 3], [64, 60, 0],
+]
+const BULB_DAY = ['#d8b46e', '#e9dfca', '#cf9655', '#b85d64'].map(hex)
+const BULB_NIGHT = ['#ffd886', '#fff2d4', '#f5b665', '#e3777f'].map(hex)
+const CARDINAL = [[0, 1], [1, 0], [-1, 0], [0, -1]]
+const DIAGONAL = [[-1, 1], [1, 1], [-1, -1], [1, -1]]
+const BULB_OFFSETS = [[0, 0], ...CARDINAL, ...DIAGONAL]
+// 麻绳、奶白绒边与三档深浅的绯红毛线。长袜筒斜向右下，圆润的袜尖垂向左下。
+const STOCKING_COLORS = {
+  '|': hex('#b89e7c'), w: hex('#f3ead8'), c: hex('#d6cbb6'),
+  l: hex('#d65862'), r: hex('#ba3f4a'), m: hex('#8e2c36'),
+}
+const STOCKING = [
+  '.....|...',
+  '.....|...',
+  '....www..',
+  '..wwwwc..',
+  '..cwwc...',
+  '...lrm...',
+  '...lrm...',
+  '....lrm..',
+  '....lrm..',
+  '....lrm..',
+  '.....lrm.',
+  '....lrrm.',
+  '...lrrrm.',
+  '..lrrrm..',
+  '...rrm...',
+]
+const STOCKING_SMALL = [
+  '....|..',
+  '....|..',
+  '...www.',
+  '.wwwwc.',
+  '..lrm..',
+  '..lrm..',
+  '...lrm.',
+  '...lrm.',
+  '..lrrm.',
+  '.lrrrm.',
+  '..rrm..',
+]
 const LIGHTER = { 5: 2, 2: 3, 3: 4, 4: 4 }, DARKER = { 4: 3, 3: 2, 2: 5, 5: 5 }
 
 // 固定哈希，保证同样输入得到同样图形。
@@ -55,7 +101,7 @@ const hash = (a, b) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t))
-const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))
+function hex(c) { return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) }
 const texel = (tile, x, y) => tile[((y % tile.length) + tile.length) % tile.length][((x % tile.length) + tile.length) % tile.length]
 
 // 沿用初版疏简的分杈，主枝从上方斜入，只保留轻微转折。[控制点, 每段粗细]
@@ -187,7 +233,7 @@ function decorate(season, scale, wood, put, has, lichun = false) {
   }
 }
 
-export function createBranch(W, H, season, { lichun = false } = {}) {
+export function createBranch(W, H, season, { lichun = false, christmas = false } = {}) {
   // 连续缩放，不在 768px 切换造型。
   const width = Math.min(84, Math.max(36, 48 + (W * 4 - 390) / 20))
   const scale = Math.min(width / 84, (W - 1) / 72, (H - 1) / 68)
@@ -202,7 +248,48 @@ export function createBranch(W, H, season, { lichun = false } = {}) {
   }
   decorate(season in PALETTES ? season : 'spring', scale, wood, put, has, lichun)
   if (lichun) addLichunBlossoms(scale, inside, has, decor)
+  if (christmas) {
+    for (const [cx, cy, color] of BULBS) {
+      const tx = Math.round(cx * scale), ty = Math.round(cy * scale)
+      // 按光栅化后的枝干就近找贴边空格，窄竖屏给秋季仙后座留空。
+      for (const [dx, dy] of BULB_OFFSETS) {
+        const x = tx + dx, y = ty + dy
+        if (season === 'autumn' && x > W * .41) continue
+        if (!inside(x, y) || has(x, y) || !CARDINAL.some(([a, b]) => has(x + a, y + b))) continue
+        const key = `${x},${y}`
+        // 灯泡在花叶之后画，光晕也落在花叶上。
+        decor.delete(key)
+        decor.set(key, { x, y, kind: 'christmas', color })
+        break
+      }
+    }
+    addStocking(scale, wood, inside, has, decor)
+  }
   return [...wood, ...decor.values()]
+}
+
+function addStocking(scale, wood, inside, has, decor) {
+  // 按实际光栅化的主枝下沿挂绳，避免缩放取整后悬空或嵌进树皮。
+  const cx = Math.round(41 * scale)
+  let bottom = -1
+  for (const p of wood) if (p.x === cx) bottom = Math.max(bottom, p.y)
+  if (bottom < 0) return
+  const rows = scale >= .75 ? STOCKING : STOCKING_SMALL
+  const left = cx - rows[0].indexOf('|')
+  const pixels = []
+  for (let dy = 0; dy < rows.length; dy++) for (let dx = 0; dx < rows[dy].length; dx++) {
+    const color = rows[dy][dx]
+    if (color === '.') continue
+    const x = left + dx, y = bottom + 1 + dy
+    // 极矮的画布若放不下完整挂件，就留空；允许压过普通花叶，但不遮挡枝干与彩灯。
+    if (!inside(x, y) || has(x, y) || decor.get(`${x},${y}`)?.kind === 'christmas') return
+    pixels.push({ x, y, kind: 'stocking', color })
+  }
+  for (const p of pixels) {
+    const key = `${p.x},${p.y}`
+    decor.delete(key)
+    decor.set(key, p)
+  }
 }
 
 function addLichunBlossoms(scale, inside, has, decor) {
@@ -216,10 +303,14 @@ function addLichunBlossoms(scale, inside, has, decor) {
   }
 }
 
+function daylightAt(alt) {
+  const t = Math.max(0, Math.min(1, (alt + 6) / 22))
+  return t * t * (3 - 2 * t)
+}
+
 // 按当前天色给每个色阶调色；飘落粒子与枝条共用，保证颜色一致。
 export function branchColors(season, sky) {
-  const t = Math.max(0, Math.min(1, (sky.alt + 6) / 22))
-  const daylight = t * t * (3 - 2 * t)
+  const daylight = daylightAt(sky.alt)
   const glow = NIGHT_GLOW[season] ?? NIGHT_GLOW.spring
   return (PALETTES[season] ?? PALETTES.spring).map((color, i) => {
     const day = mix(hex(color), sky.horizon, .12)
@@ -229,19 +320,47 @@ export function branchColors(season, sky) {
   })
 }
 
+function drawBulb(data, W, { x, y, color }, alt) {
+  const H = data.length / 4 / W
+  const night = Math.max(0, Math.min(1, (6 - alt) / 12))
+  const rgb = mix(BULB_DAY[color], BULB_NIGHT[color], night)
+  const blend = (px, py, opacity) => {
+    if (px < 0 || py < 0 || px >= W || py >= H) return
+    const i = (py * W + px) * 4
+    for (let c = 0; c < 3; c++) data[i + c] += (rgb[c] - data[i + c]) * opacity
+  }
+  blend(x, y, .48 + .32 * night)
+  if (night > 0) {
+    for (const [dx, dy] of CARDINAL) blend(x + dx, y + dy, .20 * night)
+    for (const [dx, dy] of DIAGONAL) blend(x + dx, y + dy, .07 * night)
+  }
+}
+
 export function drawBranch(data, W, pixels, season, sky) {
   const colors = branchColors(season, sky)
+  const daylight = daylightAt(sky.alt)
   let sColors = null
   for (const p of pixels) {
-    const offset = (p.y * W + p.x) * 4
-    // 所有宽度固定淡化，不因正文碰撞切换；仍保留昼夜调色。
-    if (p.kind === 'spring') {
-      sColors ??= season === 'spring' ? colors : branchColors('spring', sky)
-      const col = sColors[p.tone]
-      for (let c = 0; c < 3; c++) data[offset + c] += (col[c] - data[offset + c]) * .48
+    if (p.kind === 'christmas') {
+      drawBulb(data, W, p, sky.alt)
       continue
     }
-    const opacity = p.tone >= 2 ? .48 : .22
-    for (let c = 0; c < 3; c++) data[offset + c] += (colors[p.tone][c] - data[offset + c]) * opacity
+    const offset = (p.y * W + p.x) * 4
+    let col, opacity
+    if (p.kind === 'stocking') {
+      if (p.x < 0 || p.x >= W || offset < 0 || offset >= data.length) continue
+      // 白天略染天色，夜里保留灯下的暖色，麻绳比毛线淡一些。
+      col = mix(STOCKING_COLORS[p.color], sky.horizon, .08 * daylight)
+      opacity = p.color === '|' ? .50 : .76 + .06 * daylight
+    } else if (p.kind === 'spring') {
+      sColors ??= season === 'spring' ? colors : branchColors('spring', sky)
+      col = sColors[p.tone]
+      opacity = .48
+    } else {
+      // 所有宽度固定淡化，不因正文碰撞切换；仍保留昼夜调色。
+      col = colors[p.tone]
+      opacity = p.tone >= 2 ? .48 : .22
+    }
+    for (let c = 0; c < 3; c++) data[offset + c] += (col[c] - data[offset + c]) * opacity
   }
 }

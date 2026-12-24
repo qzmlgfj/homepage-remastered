@@ -5,6 +5,7 @@ import { branchColors, createBranch, drawBranch } from '../seasonBranch.js'
 import { createParticles, particlePixels, tickParticles } from '../seasonParticles.js'
 import { METEOR_HEAD, METEOR_TAIL, createMeteors, meteorPixels, tickMeteors } from '../meteors.js'
 import { FIREWORK_COLORS, createFireworks, fireworkPixels, tickFireworks } from '../fireworks.js'
+import { CHRISTMAS_GLOW, createChristmas, christmasPixels, tickChristmas } from '../christmas.js'
 import { MOON_GLOW, drawMoon, moonGlow } from '../moon.js'
 import { beltWeights } from '../sky.js'
 
@@ -18,7 +19,7 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => 
 
 let stars = []
 let scene, sceneKey = '', observer
-let branch = []
+let branch = [], christmasLights = []
 function seedStars(W, H) {
   let s = 514
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
@@ -39,9 +40,11 @@ function draw() {
   // 星空只取决于画布尺寸、季节与节日枝头状态，不避让正文，滚动和布局变化都不会重排。
   const mobile = window.innerWidth <= 768
   const lichun = Boolean(props.sky.festival?.lichun)
-  const key = JSON.stringify([W, H, mobile, props.season, lichun])
+  const christmas = Boolean(props.sky.festival?.christmas)
+  const key = JSON.stringify([W, H, mobile, props.season, lichun, christmas])
   if (key !== sceneKey) {
-    branch = createBranch(W, H, props.season, { lichun })
+    branch = createBranch(W, H, props.season, { lichun, christmas })
+    christmasLights = branch.filter(p => p.kind === 'christmas')
     scene = createSeasonalSky(W, H, mobile)
     sceneKey = key
   }
@@ -122,6 +125,7 @@ let emitters = [], fxColors = [], fxScale = PX, fxW = 1, fxH = 1
 const particles = createParticles(7)
 const meteors = createMeteors(19)
 const fireworks = createFireworks(31)
+let christmas = createChristmas()
 const FIREFLY = 'rgb(226,242,138)'
 let fxRaf = 0, lastFrame = 0, motionQuery
 function paintFx() {
@@ -144,6 +148,12 @@ function paintFx() {
     ctx.globalAlpha = alpha
     ctx.fillStyle = FIREWORK_COLORS[color]
     ctx.fillRect(x * fxScale, y * fxScale, fxScale, fxScale)
+  }
+  for (const [x, y, alpha] of christmasPixels(christmas, props.sky.stars)) {
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = CHRISTMAS_GLOW
+    const left = Math.round(x * fxScale), top = Math.round(y * fxScale)
+    ctx.fillRect(left, top, Math.round((x + 1) * fxScale) - left, Math.round((y + 1) * fxScale) - top)
   }
   ctx.globalAlpha = 1
 }
@@ -169,6 +179,12 @@ function frame(now) {
       active: Boolean(props.sky.festival?.fireworks),
       stars: props.sky.stars,
     }, dt)
+    tickChristmas(christmas, {
+      W: fxW, H: fxH,
+      active: Boolean(props.sky.festival?.christmas),
+      stars: props.sky.stars,
+      lights: christmasLights,
+    }, dt)
   }
   paintFx()
 }
@@ -179,6 +195,7 @@ function startMotion() {
   meteors.list = []
   fireworks.list = []
   fireworks.carry = 0
+  christmas = createChristmas()
   lastFrame = 0
   if (motionQuery.matches) paintFx()
   else fxRaf = requestAnimationFrame(frame)

@@ -11,7 +11,7 @@ test('2026 Spring Festival: 2/16 (腊月廿九) Chuxi through 3/3 (正月十五)
   const feb15 = lunarDate(bj('2026-02-15T21:00:00'))
   assert.deepEqual(feb15, { month: 12, day: 28, leap: false, chuxi: false })
   assert.deepEqual(festivalAt(bj('2026-02-15T21:00:00')), {
-    fireworks: false, lichun: true, midautumn: false,
+    fireworks: false, lichun: true, midautumn: false, christmas: false,
   })
 
   const chuxiDay = festivalAt(bj('2026-02-16T11:00:00'))
@@ -127,16 +127,38 @@ test('Lichun solar longitude window [315, 330) holds for 2026 and 2027', () => {
 test('leap months are detected and excluded from normal festival dates', () => {
   assert.deepEqual(lunarDate(bj('2025-07-25T12:00:00')), { month: 6, day: 1, leap: true, chuxi: false })
   const s = festivalAt(bj('2025-07-25T21:00:00'))
-  assert.deepEqual(s, { fireworks: false, lichun: false, midautumn: false })
+  assert.deepEqual(s, { fireworks: false, lichun: false, midautumn: false, christmas: false })
 })
 
 test('skyAt exposes festival flags independent of southern hemisphere latitude or manual season', () => {
   const sydney = { name: 'Sydney', lat: -33.87, lng: 151.21, timezone: 'Australia/Sydney' }
   const sky = skyAt(new Date('2026-02-16T22:00:00+11:00'), sydney, 'summer')
-  assert.deepEqual(sky.festival, { fireworks: true, lichun: true, midautumn: false })
+  assert.deepEqual(sky.festival, { fireworks: true, lichun: true, midautumn: false, christmas: false })
 
   const normal = skyAt(bj('2026-12-10T21:00:00'), LOCATION, 'spring')
-  assert.deepEqual(normal.festival, { fireworks: false, lichun: false, midautumn: false })
+  assert.deepEqual(normal.festival, { fireworks: false, lichun: false, midautumn: false, christmas: false })
+})
+
+test('Christmas starts and ends at local midnight, including daytime and both nights', () => {
+  for (const [day, expected] of [[23, false], [24, true], [25, true], [26, false]]) {
+    for (const time of ['00:00:00', '12:00:00', '21:00:00', '23:59:59']) {
+      const date = bj(`2026-12-${day}T${time}`)
+      assert.deepEqual(festivalAt(date), { fireworks: false, lichun: false, midautumn: false, christmas: expected })
+    }
+  }
+})
+
+test('Christmas uses the selected timezone regardless of hemisphere and season override', () => {
+  const sydney = { name: 'Sydney', lat: -33.87, lng: 151.21, timezone: 'Australia/Sydney' }
+  for (const [iso, expected] of [['2026-12-23T13:00:00Z', true], ['2026-12-25T13:00:00Z', false]]) {
+    const date = new Date(iso)
+    assert.equal(festivalAt(date, 'Asia/Shanghai').christmas, !expected)
+    for (const season of [undefined, 'winter', 'summer']) {
+      assert.equal(skyAt(date, sydney, season).festival.christmas, expected)
+    }
+  }
+  assert.equal(festivalAt(bj('2026-12-24T11:00:00'), 'America/New_York').christmas, false)
+  assert.equal(festivalAt(bj('2026-12-26T11:00:00'), 'America/New_York').christmas, true)
 })
 
 test('parseLunarParts handles numeric, Chinese, and leap formats across engines', () => {
@@ -180,28 +202,38 @@ test('Intl unavailable or throwing disables all festival flags silently, and for
     assert.equal(calls, afterFirst, 'expected cached formatters and lunar day results')
 
     // 模拟 Intl 不支持 chinese历法（回落成公历）
-    Intl.DateTimeFormat = function () {
-      return {
-        resolvedOptions: () => ({ calendar: 'gregory' }),
-        formatToParts: () => [{ type: 'year', value: '2026' }, { type: 'month', value: '02' }, { type: 'day', value: '16' }],
-      }
+    Intl.DateTimeFormat = function (_, options) {
+      return new Original('en-GB', options)
     }
+    const eve = bj('2026-12-24T21:00:00')
+    const none = { fireworks: false, lichun: false, midautumn: false, christmas: false }
+    assert.deepEqual(festivalAt(eve), { ...none, christmas: true })
+    assert.deepEqual(festivalAt(new Date(NaN)), none)
+    assert.deepEqual(festivalAt(eve, 'Invalid/Zone'), none)
     assert.deepEqual(festivalAt(bj('2026-02-16T21:00:00')), {
-      fireworks: false, lichun: false, midautumn: false,
+      fireworks: false, lichun: false, midautumn: false, christmas: false,
     })
     assert.deepEqual(festivalAt(bj('2027-02-06T21:00:00')), {
-      fireworks: false, lichun: false, midautumn: false,
+      fireworks: false, lichun: false, midautumn: false, christmas: false,
     })
+
+    // 即使只有农历 formatter 抛错，也应安全关闭所有开关。
+    Intl.DateTimeFormat = function (locale, options) {
+      if (locale === 'zh-u-ca-chinese') throw new RangeError('unsupported calendar')
+      return new Original(locale, options)
+    }
+    assert.deepEqual(festivalAt(eve), none)
 
     // 模拟 Intl 抛错
     Intl.DateTimeFormat = function () {
       throw new RangeError('unsupported calendar')
     }
+    assert.deepEqual(festivalAt(eve), none)
     assert.deepEqual(festivalAt(bj('2026-02-16T21:00:00')), {
-      fireworks: false, lichun: false, midautumn: false,
+      fireworks: false, lichun: false, midautumn: false, christmas: false,
     })
     assert.deepEqual(festivalAt(bj('2027-02-06T21:00:00')), {
-      fireworks: false, lichun: false, midautumn: false,
+      fireworks: false, lichun: false, midautumn: false, christmas: false,
     })
   } finally {
     Intl.DateTimeFormat = Original
